@@ -203,7 +203,7 @@ def get_overview() -> dict[str, Any]:
             "orders": order_count,
             "fills": fill_count,
         },
-        "db_mode": "PostgreSQL (ACID ledger via psycopg3)" if not active_pg.is_sqlite_fallback else "SQLite (NON-AUTHORITATIVE fallback)",
+        "db_mode": "PostgreSQL + MongoDB" if not active_pg.is_sqlite_fallback else "SQLite fallback (demo only)",
     }
 
 
@@ -581,7 +581,7 @@ def execute_virtual_trade(req: TradeExecuteRequest) -> dict[str, Any]:
             "cross_store_write_order": "Mongo Decision -> Postgres Settlement",
         },
         "wallet": wallet_summary["portfolio"],
-        "message": f"Successfully executed virtual {side_str} for {qty} {clean_sym} at ₹{fill.price:.2f} via {req.broker.title()}Broker.",
+        "message": f"Paper {side_str.lower()} of {qty} {clean_sym} filled at ₹{fill.price:.2f}.",
     }
 
 
@@ -651,7 +651,7 @@ def trigger_crash_recovery_demo() -> dict[str, Any]:
     """
     FR-10 Live OS-Level SIGKILL Crash Safety Demo.
     Spawns an independent child process that begins an uncommitted database mutation.
-    The process is brutally terminated via OS-level TerminateProcess / SIGKILL (proc.kill()).
+    The process is force-killed (TerminateProcess / SIGKILL via proc.kill()).
     Verifies that the PostgreSQL transaction manager cleans up and zero state leaks.
     """
     active_pg = get_pg()
@@ -723,51 +723,31 @@ with pg.get_connection_context() as conn:
 
 @app.get("/api/brokers")
 def get_broker_adapters() -> list[dict[str, Any]]:
+    """Broker adapters known to get_broker(). Only the paper broker executes; the others are fee-schedule stubs."""
     return [
         {
             "id": "paper",
-            "name": "PaperBroker (Deterministic Offline)",
-            "status": "ACTIVE_DEFAULT",
-            "cost": "FREE",
-            "market_data_cost": "FREE (Offline/YFinance)",
-            "description": "Applies deterministic slippage and fee rates. Zero network jitter, bit-for-bit reproducible.",
-            "protocol": "BrokerAdapter",
+            "name": "Paper broker",
+            "status": "active",
+            "description": "Simulated fills with fixed slippage and the standard Indian equity charges.",
         },
         {
             "id": "shoonya",
-            "name": "Shoonya by Finvasia (NorenRestApiPy)",
-            "status": "FREE_API_RECOMMENDED",
-            "cost": "₹0 / Free Forever",
-            "market_data_cost": "₹0 / Free WebSocket Ticks (NSE/BSE)",
-            "description": "100% Free API + 100% Free WebSocket Market Data & Zero Brokerage. The premier free choice for self-hosters.",
-            "protocol": "BrokerAdapter",
+            "name": "Shoonya fee schedule",
+            "status": "stub",
+            "description": "Uses Shoonya's charges (no brokerage). Fills are simulated; no broker API is called.",
         },
         {
             "id": "dhan",
-            "name": "DhanHQ API (Dhan)",
-            "status": "FREE_API_AVAILABLE",
-            "cost": "₹0 / Free for Retail Users",
-            "market_data_cost": "₹0 / Free WebSocket Market Feed",
-            "description": "Modern REST & WebSocket streaming for all Indian retail traders. Clean Python SDK.",
-            "protocol": "BrokerAdapter",
-        },
-        {
-            "id": "breeze",
-            "name": "ICICI Direct Breeze API",
-            "status": "FREE_FOR_ICICI_USERS",
-            "cost": "₹0 for ICICI Customers",
-            "market_data_cost": "₹0 / Free WebSocket Streaming & 3yr F&O",
-            "description": "Genuinely free for ICICI Direct trading account holders with historical tick depth.",
-            "protocol": "BrokerAdapter",
+            "name": "Dhan fee schedule",
+            "status": "stub",
+            "description": "Uses Dhan's delivery charges (no brokerage). Fills are simulated; no broker API is called.",
         },
         {
             "id": "kite",
-            "name": "Zerodha Kite Connect (KiteBroker)",
-            "status": "COMMERCIAL_TIER",
-            "cost": "Free Personal App / ₹2000 Pro",
-            "market_data_cost": "₹500 / month (Paid Ticker Plan)",
-            "description": "Plugs into Kite Connect Order API. Note: Live tick-by-tick market data requires the ₹500/month addon.",
-            "protocol": "BrokerAdapter",
+            "name": "Kite fee schedule",
+            "status": "stub",
+            "description": "Uses Zerodha's retail charges. Fills are simulated; no broker API is called.",
         },
     ]
 

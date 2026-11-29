@@ -151,7 +151,7 @@ class CrossStoreReconciler:
             "orphan_orders": orphan_orders,
             "orphan_fills": orphan_fills,
             "summary": (
-                "Cross-store consistency 100% verified. All decisions and ledger settlements are properly linked."
+                "Consistent: every order and fill links to a logged decision."
                 if is_consistent
                 else f"Found {len(orphan_decisions)} harmless orphan decision(s), {len(orphan_orders)} orphan order(s), {len(orphan_fills)} orphan fill(s)."
             ),

@@ -3,428 +3,318 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GlassLedger | Institutional Paper-Trading & Double-Entry Settlement Engine</title>
+  <title>GlassLedger</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg-base: #080c14;
-      --bg-card: rgba(14, 20, 34, 0.75);
-      --bg-card-hover: rgba(20, 28, 48, 0.9);
-      --border-subtle: rgba(255, 255, 255, 0.08);
-      --border-glow: rgba(0, 240, 255, 0.35);
-      --text-main: #f8fafc;
-      --text-muted: #94a3b8;
-      --accent-cyan: #00f0ff;
-      --accent-green: #10b981;
-      --accent-amber: #f59e0b;
-      --accent-rose: #f43f5e;
-      --accent-purple: #8b5cf6;
-      --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-      --font-mono: 'JetBrains Mono', monospace;
+      --paper: #F6F7F5;
+      --surface: #FFFFFF;
+      --surface-sunk: #F0F2EF;
+      --rule: #D9DED9;
+      --rule-strong: #BFC7C1;
+      --ink: #18201D;
+      --ink-muted: #5B6661;
+      --accent: #1D6B57;
+      --accent-hover: #175747;
+      --accent-tint: #E4EFEA;
+      --gain: #1E7B4A;
+      --loss: #B3261E;
+      --caution: #8A5D00;
+      --info: #2F5D8A;
+
+      /* names used throughout the markup and scripts */
+      --bg-base: var(--paper);
+      --bg-card: var(--surface);
+      --bg-card-hover: var(--surface);
+      --border-subtle: var(--rule);
+      --border-glow: var(--accent);
+      --text-main: var(--ink);
+      --text-muted: var(--ink-muted);
+      --accent-cyan: var(--accent);
+      --accent-green: var(--gain);
+      --accent-amber: var(--caution);
+      --accent-rose: var(--loss);
+      --accent-purple: var(--info);
+      --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, Consolas, monospace;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 15px; }
     body {
-      background-color: var(--bg-base);
-      background-image: 
-        radial-gradient(circle at 10% 10%, rgba(0, 240, 255, 0.07) 0%, transparent 45%),
-        radial-gradient(circle at 90% 90%, rgba(139, 92, 246, 0.07) 0%, transparent 45%);
-      color: var(--text-main);
+      background: var(--paper);
+      color: var(--ink);
       font-family: var(--font-sans);
+      font-size: 0.93rem;
+      line-height: 1.5;
+      font-variant-numeric: tabular-nums;
       min-height: 100vh;
       display: flex;
       flex-direction: column;
     }
+    h2, h3, h4 { font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+    h3 { font-size: 1.05rem; }
+    h4 { font-size: 0.95rem; }
+    strong { font-weight: 600; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.85em;
+      background: var(--surface-sunk);
+      padding: 0.05rem 0.3rem;
+      border-radius: 3px;
+      word-break: break-word;
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     header {
-      border-bottom: 1px solid var(--border-subtle);
-      background: rgba(8, 12, 20, 0.85);
-      backdrop-filter: blur(20px);
-      padding: 0.85rem 2rem;
+      background: var(--surface);
+      border-bottom: 1px solid var(--rule);
+      padding: 0 2rem;
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: stretch;
+      gap: 2rem;
       position: sticky;
       top: 0;
       z-index: 50;
     }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-    }
-    .brand-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 9px;
-      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      color: #000;
-      font-size: 1.15rem;
-      box-shadow: 0 0 15px rgba(0, 240, 255, 0.4);
-    }
-    .brand-title {
-      font-size: 1.25rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
+    .brand { display: flex; align-items: center; gap: 1rem; padding: 0.7rem 0; }
+    .brand-title { font-size: 1.1rem; font-weight: 600; letter-spacing: -0.015em; }
+    .brand-sub { font-size: 0.8rem; color: var(--ink-muted); }
     .brand-tag {
-      font-size: 0.72rem;
-      background: rgba(0, 240, 255, 0.12);
-      color: var(--accent-cyan);
-      border: 1px solid rgba(0, 240, 255, 0.3);
-      padding: 0.25rem 0.6rem;
-      border-radius: 9999px;
-      font-family: var(--font-mono);
-      font-weight: 600;
+      font-size: 0.75rem;
+      color: var(--ink-muted);
+      border: 1px solid var(--rule);
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      white-space: nowrap;
     }
 
-    /* Primary Navigation (5 Focused Tabs) */
-    nav {
-      display: flex;
-      gap: 0.4rem;
-      align-items: center;
-    }
+    nav { display: flex; align-items: stretch; gap: 1.5rem; }
     .nav-btn {
-      background: transparent;
-      border: 1px solid transparent;
-      color: var(--text-muted);
-      padding: 0.55rem 1rem;
-      border-radius: 8px;
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--ink-muted);
+      padding: 0 0.1rem;
+      font: inherit;
+      font-weight: 500;
       cursor: pointer;
-      font-weight: 600;
-      font-size: 0.85rem;
-      transition: all 0.2s ease;
-      display: flex;
-      align-items: center;
-      gap: 0.45rem;
+      white-space: nowrap;
     }
-    .nav-btn:hover {
-      color: var(--text-main);
-      background: rgba(255, 255, 255, 0.05);
-    }
-    .nav-btn.active {
-      color: var(--accent-cyan);
-      background: rgba(0, 240, 255, 0.12);
-      border-color: rgba(0, 240, 255, 0.35);
-    }
+    .nav-btn:hover { color: var(--ink); }
+    .nav-btn.active { color: var(--ink); border-bottom-color: var(--accent); }
 
-    /* Secondary Sub-navigation for Simulations */
     .subnav {
-      display: flex;
-      gap: 0.5rem;
-      margin-bottom: 1.75rem;
-      background: rgba(6, 9, 16, 0.8);
-      padding: 0.4rem;
-      border-radius: 10px;
-      border: 1px solid var(--border-subtle);
+      display: inline-flex;
       flex-wrap: wrap;
+      gap: 0;
+      margin-bottom: 1.5rem;
+      border: 1px solid var(--rule-strong);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--surface);
     }
     .subnav-btn {
-      background: transparent;
-      border: 1px solid transparent;
-      color: var(--text-muted);
+      background: none;
+      border: none;
+      border-right: 1px solid var(--rule);
+      color: var(--ink-muted);
       padding: 0.45rem 1rem;
-      border-radius: 7px;
-      cursor: pointer;
+      font: inherit;
+      font-size: 0.87rem;
       font-weight: 500;
-      font-size: 0.825rem;
-      transition: all 0.2s ease;
-      display: flex;
-      align-items: center;
-      gap: 0.4rem;
+      cursor: pointer;
     }
-    .subnav-btn:hover {
-      color: var(--text-main);
-      background: rgba(255, 255, 255, 0.05);
-    }
-    .subnav-btn.active {
-      color: var(--accent-cyan);
-      background: rgba(0, 240, 255, 0.15);
-      border-color: rgba(0, 240, 255, 0.3);
-      font-weight: 600;
-    }
+    .subnav-btn:last-child { border-right: none; }
+    .subnav-btn:hover { color: var(--ink); background: var(--surface-sunk); }
+    .subnav-btn.active { color: var(--accent); background: var(--accent-tint); }
 
-    .sim-subcontent { display: none; }
-    .sim-subcontent.active { display: block; animation: fadeIn 0.2s ease-in-out; }
+    main { flex: 1; width: 100%; max-width: 1360px; margin: 0 auto; padding: 1.75rem 2rem 3rem; }
+    .tab-content, .sim-subcontent { display: none; }
+    .tab-content.active, .sim-subcontent.active { display: block; }
 
-    main {
-      flex: 1;
-      padding: 1.75rem 2rem;
-      max-width: 1440px;
-      margin: 0 auto;
-      width: 100%;
-    }
-
-    .tab-content { display: none; }
-    .tab-content.active { display: block; animation: fadeIn 0.2s ease-in-out; }
-
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(4px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    /* Cards & Grids */
+    /* Key figures: one ruled strip, like the header row of a statement */
     .metrics-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 1.15rem;
-      margin-bottom: 1.75rem;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 1px;
+      background: var(--rule);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
     }
     .metric-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      border-radius: 12px;
-      padding: 1.15rem;
-      backdrop-filter: blur(14px);
-      transition: all 0.2s;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 0.9rem 1.1rem;
     }
-    .metric-card:hover {
-      border-color: var(--border-glow);
-      transform: translateY(-2px);
-    }
-    .metric-title {
-      font-size: 0.72rem;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      margin-bottom: 0.4rem;
-      font-weight: 600;
-    }
-    .metric-value {
-      font-size: 1.55rem;
-      font-weight: 700;
-      font-family: var(--font-mono);
-      letter-spacing: -0.02em;
-    }
-    .metric-sub {
-      font-size: 0.75rem;
-      margin-top: 0.35rem;
-      color: var(--text-muted);
-      font-family: var(--font-mono);
-    }
+    .metrics-grid > .metric-card { border: none; border-radius: 0; }
+    .metric-title { font-size: 0.8rem; color: var(--ink-muted); font-weight: 500; }
+    .metric-value { font-size: 1.45rem; font-weight: 600; letter-spacing: -0.02em; margin: 0.15rem 0 0.1rem; color: var(--ink); }
+    .metric-sub { font-size: 0.8rem; color: var(--ink-muted); }
 
-    /* Panels & Tables */
     .panel {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      border-radius: 14px;
-      padding: 1.5rem;
-      margin-bottom: 1.75rem;
-      backdrop-filter: blur(16px);
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 1.15rem 1.35rem 1.25rem;
+      margin-bottom: 1.5rem;
     }
     .panel-header {
       display: flex;
       justify-content: space-between;
-      align-items: center;
-      margin-bottom: 1.25rem;
+      align-items: flex-start;
+      gap: 1rem;
       flex-wrap: wrap;
-      gap: 0.75rem;
+      padding-bottom: 0.85rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--rule);
     }
-    .panel-title {
-      font-size: 1.1rem;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
+    .panel-title { font-size: 1rem; font-weight: 600; display: flex; align-items: center; gap: 0.6rem; }
+    .panel p { max-width: 78ch; }
 
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      text-align: left;
-      font-size: 0.875rem;
-    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
     th {
-      padding: 0.75rem 1rem;
-      border-bottom: 1px solid var(--border-subtle);
-      color: var(--text-muted);
+      text-align: left;
+      font-size: 0.8rem;
       font-weight: 600;
-      text-transform: uppercase;
-      font-size: 0.72rem;
-      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      padding: 0.55rem 0.7rem;
+      background: var(--surface-sunk);
+      border-bottom: 1px solid var(--rule-strong);
+      position: sticky;
+      top: 0;
+      z-index: 1;
     }
-    td {
-      padding: 0.8rem 1rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-      font-family: var(--font-mono);
-      font-size: 0.825rem;
-    }
-    tr:hover td {
-      background: rgba(255, 255, 255, 0.02);
+    td { padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+    tbody tr:hover td { background: #F3F6F4; }
+
+    /* The journal reads like a ruled ledger: amounts right-aligned in their own columns,
+       a double rule under the column heads. */
+    #journalTable th { border-bottom: 3px double var(--rule-strong); }
+    #journalTable th:nth-child(4), #journalTable th:nth-child(5),
+    #journalTable td:nth-child(4), #journalTable td:nth-child(5) {
+      text-align: right;
+      border-left: 1px solid var(--rule);
+      white-space: nowrap;
     }
 
     .badge {
       display: inline-block;
-      padding: 0.25rem 0.6rem;
-      border-radius: 6px;
-      font-size: 0.7rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      font-family: var(--font-mono);
-    }
-    .badge-green { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
-    .badge-cyan { background: rgba(0, 240, 255, 0.15); color: #38bdf8; border: 1px solid rgba(0, 240, 255, 0.35); }
-    .badge-rose { background: rgba(244, 63, 94, 0.15); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.35); }
-    .badge-amber { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
-    .badge-purple { background: rgba(139, 92, 246, 0.15); color: #c084fc; border: 1px solid rgba(139, 92, 246, 0.35); }
-
-    /* Account badge styling for Ledger */
-    .account-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      padding: 0.25rem 0.6rem;
-      border-radius: 6px;
-      font-size: 0.73rem;
-      font-weight: 600;
-      font-family: var(--font-sans);
+      font-size: 0.75rem;
+      font-weight: 500;
+      line-height: 1.5;
+      padding: 0 0.45rem;
+      border-radius: 4px;
+      border: 1px solid;
       white-space: nowrap;
     }
-    .pill-cash { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
-    .pill-sec { background: rgba(0, 240, 255, 0.15); color: #38bdf8; border: 1px solid rgba(0, 240, 255, 0.35); }
-    .pill-fee { background: rgba(139, 92, 246, 0.15); color: #c084fc; border: 1px solid rgba(139, 92, 246, 0.35); }
-    .pill-tax { background: rgba(244, 63, 94, 0.15); color: #fb7185; border: 1px solid rgba(244, 63, 94, 0.35); }
+    .badge-green  { color: var(--gain);    background: #E8F3EC; border-color: #C6E0CF; }
+    .badge-rose   { color: var(--loss);    background: #FBEBE9; border-color: #EFC6C1; }
+    .badge-amber  { color: var(--caution); background: #FAF2DF; border-color: #E8D5A3; }
+    .badge-cyan   { color: var(--accent);  background: var(--accent-tint); border-color: #BCD8CC; }
+    .badge-purple { color: var(--info);    background: #E9EFF6; border-color: #C5D3E4; }
+
+    .account-pill { font-size: 0.88rem; color: var(--ink); }
+    .pill-cash { font-weight: 500; }
+    .pill-sec { color: var(--info); }
+    .pill-fee, .pill-tax { color: var(--ink-muted); }
 
     .id-badge {
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--text-muted);
-      padding: 0.2rem 0.5rem;
-      border-radius: 5px;
       font-family: var(--font-mono);
-      font-size: 0.72rem;
-      border: 1px solid var(--border-subtle);
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      background: var(--surface-sunk);
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      padding: 0 0.35rem;
       cursor: pointer;
-      transition: all 0.15s;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.3rem;
+      white-space: nowrap;
     }
-    .id-badge:hover {
-      color: var(--accent-cyan);
-      border-color: rgba(0, 240, 255, 0.4);
-      background: rgba(0, 240, 255, 0.08);
-    }
+    .id-badge:hover { border-color: var(--accent); color: var(--ink); }
 
-    /* Trace Visualizer */
-    .trace-container {
-      display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      gap: 1.5rem;
-    }
-    .tree-box {
-      background: rgba(6, 9, 16, 0.85);
-      border: 1px solid var(--border-subtle);
-      border-radius: 12px;
-      padding: 1.5rem;
-      font-family: var(--font-mono);
-      font-size: 0.825rem;
-      line-height: 1.6;
-      max-height: 580px;
-      overflow-y: auto;
-    }
+    .trace-container { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+    .tree-box { font-size: 0.88rem; line-height: 1.6; }
     .tree-node {
-      padding: 0.75rem 0.95rem;
-      margin: 0.65rem 0;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.03);
-      border-left: 3px solid var(--accent-cyan);
-      position: relative;
+      border-left: 2px solid var(--rule-strong);
+      padding: 0.5rem 0 0.6rem 1rem;
+      margin-left: 0.25rem;
     }
-    .tree-node.journal { border-left-color: var(--accent-amber); }
-    .tree-node.fill { border-left-color: var(--accent-cyan); }
-    .tree-node.order { border-left-color: var(--accent-purple); }
-    .tree-node.decision { border-left-color: var(--accent-rose); }
-    .tree-node.tick { border-left-color: var(--accent-green); }
+    .tree-node + .tree-node { margin-top: 0.15rem; }
+    .tree-node.journal { border-left-color: var(--ink); }
 
     .btn {
-      background: var(--accent-cyan);
-      color: #000;
-      font-weight: 600;
-      border: none;
-      border-radius: 8px;
-      padding: 0.5rem 1.1rem;
-      cursor: pointer;
-      font-size: 0.825rem;
-      transition: all 0.2s;
       display: inline-flex;
       align-items: center;
       gap: 0.4rem;
-    }
-    .btn:hover {
-      box-shadow: 0 0 16px rgba(0, 240, 255, 0.5);
-      transform: translateY(-1px);
-    }
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--text-main);
-      border: 1px solid var(--border-subtle);
-    }
-    .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.12);
-      box-shadow: none;
-    }
-    .btn-danger {
-      background: var(--accent-rose);
+      background: var(--accent);
       color: #fff;
+      border: 1px solid var(--accent);
+      border-radius: 5px;
+      padding: 0.45rem 0.95rem;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
     }
-    .btn-danger:hover {
-      box-shadow: 0 0 16px rgba(244, 63, 94, 0.5);
-    }
+    .btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--rule-strong); }
+    .btn-secondary:hover { background: var(--surface-sunk); border-color: var(--rule-strong); }
+    .btn-danger { background: var(--loss); border-color: var(--loss); }
+    .btn-danger:hover { background: #962019; border-color: #962019; }
+    .btn-sm { padding: 0.2rem 0.6rem; font-size: 0.8rem; }
 
     input, select, textarea {
-      background: rgba(0, 0, 0, 0.35);
-      border: 1px solid var(--border-subtle);
-      border-radius: 8px;
-      padding: 0.6rem 0.85rem;
-      color: var(--text-main);
-      font-family: var(--font-mono);
-      font-size: 0.85rem;
       width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--rule-strong);
+      border-radius: 5px;
+      padding: 0.45rem 0.65rem;
+      color: var(--ink);
+      font: inherit;
+      font-size: 0.88rem;
     }
     input:focus, select:focus, textarea:focus {
       outline: none;
-      border-color: var(--accent-cyan);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-tint);
     }
+    input[readonly] { background: var(--surface-sunk); }
+    .form-group { margin-bottom: 0.9rem; }
+    .form-group label { display: block; margin-bottom: 0.3rem; }
 
-    .form-group {
-      display: flex;
-      flex-direction: column;
-      gap: 0.4rem;
-      margin-bottom: 1rem;
-    }
-
-    @media (max-width: 1024px) {
-      .trace-container { grid-template-columns: 1fr; }
-      header { padding: 0.75rem 1rem; }
+    @media (max-width: 1100px) {
+      header { flex-wrap: wrap; padding: 0 1rem; gap: 0.25rem; }
+      nav { overflow-x: auto; width: 100%; padding-bottom: 0.1rem; }
+      .nav-btn { padding: 0.55rem 0.1rem; }
       main { padding: 1rem; }
+      .trace-container { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <div class="brand-icon">G</div>
-      <div>
+            <div>
         <div class="brand-title">GlassLedger</div>
-        <div style="font-size: 0.72rem; color: var(--text-muted);">Institutional Double-Entry Settlement & Algorithmic Trading Platform</div>
+        <div class="brand-sub">Paper trading with a double-entry ledger</div>
       </div>
-      <span class="brand-tag" id="headerDbMode">PostgreSQL 16.8 + MongoDB 8.2</span>
+      <span class="brand-tag" id="headerDbMode">PostgreSQL + MongoDB</span>
     </div>
 
-    <!-- Clean 5-Tab Navigation -->
+    <!-- Navigation -->
     <nav>
-      <button class="nav-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
-      <button class="nav-btn" onclick="switchTab('marketdata')">📡 Live Market Data</button>
-      <button class="nav-btn" onclick="switchTab('ledger')">📜 Ledger & Provenance</button>
-      <button class="nav-btn" onclick="switchTab('studio')">⚙️ Strategy Settings</button>
-      <button class="nav-btn" onclick="switchTab('simulations')">🧪 Simulations</button>
+      <button class="nav-btn active" onclick="switchTab('dashboard')">Portfolio</button>
+      <button class="nav-btn" onclick="switchTab('marketdata')">Market data</button>
+      <button class="nav-btn" onclick="switchTab('ledger')">Ledger</button>
+      <button class="nav-btn" onclick="switchTab('studio')">Strategies</button>
+      <button class="nav-btn" onclick="switchTab('simulations')">Simulations</button>
     </nav>
   </header>
 
@@ -435,207 +325,207 @@
     <div id="tab-dashboard" class="tab-content active">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:0.75rem;">
         <div>
-          <h2 style="color:var(--text-main); font-size:1.35rem; font-weight:700;">Executive Portfolio & Solvency Command Center</h2>
-          <p style="color:var(--text-muted); font-size:0.85rem;">Virtual Paper Portfolio • Instant Mark-to-Market • Real-Time Solvency Invariants</p>
+          <h2 style="color:var(--text-main); font-size:1.35rem; font-weight:700;">Portfolio</h2>
+          <p style="color:var(--text-muted); font-size:0.85rem;">Paper portfolio, valued at the latest prices.</p>
         </div>
         <div style="display:flex; gap:0.75rem;">
-          <button class="btn btn-secondary" onclick="loadOverview(); loadWallet();">↻ Refresh Data</button>
-          <button class="btn" onclick="switchTab('marketdata')">⚡ Place Virtual Trade</button>
+          <button class="btn btn-secondary" onclick="loadOverview(); loadWallet();">Refresh</button>
+          <button class="btn" onclick="switchTab('marketdata')">Place a trade</button>
         </div>
       </div>
 
-      <!-- Key Financial Metrics (6 Responsive Cards) -->
+      <!-- Key figures -->
       <div class="metrics-grid">
         <div class="metric-card">
-          <div class="metric-title">Portfolio NAV (Per Unit)</div>
-          <div class="metric-value" style="color: var(--accent-cyan);" id="wNavPerUnit">₹10.0000</div>
-          <div class="metric-sub" id="wNoOfUnits">Total Units: 10,000.00</div>
+          <div class="metric-title">NAV per unit</div>
+          <div class="metric-value" id="wNavPerUnit">₹10.0000</div>
+          <div class="metric-sub" id="wNoOfUnits">10,000.00 units</div>
         </div>
 
         <div class="metric-card">
-          <div class="metric-title">Annualized Return (XIRR)</div>
+          <div class="metric-title">Annualized return (XIRR)</div>
           <div class="metric-value" style="color: var(--accent-green);" id="wXirr">+0.00%</div>
-          <div class="metric-sub">Discounted Cash Flow IRR</div>
+          <div class="metric-sub">Money-weighted</div>
         </div>
 
         <div class="metric-card">
-          <div class="metric-title">Total Net Asset Value (NAV)</div>
-          <div class="metric-value" style="color: var(--accent-green);" id="wTotalNetAssets">₹100,000.00</div>
+          <div class="metric-title">Net assets</div>
+          <div class="metric-value" id="wTotalNetAssets">₹100,000.00</div>
           <div class="metric-sub" id="wTotalPnl">P&L: ₹0.00 (+0.00%)</div>
         </div>
 
         <div class="metric-card">
-          <div class="metric-title">Available Cash</div>
-          <div class="metric-value" style="color: var(--accent-amber);" id="mWalletBalance">₹100,000.00</div>
-          <div class="metric-sub" id="mReservedCash">Reserved: ₹0.0000</div>
+          <div class="metric-title">Cash</div>
+          <div class="metric-value" id="mWalletBalance">₹100,000.00</div>
+          <div class="metric-sub" id="mReservedCash">₹0.00 reserved</div>
         </div>
 
         <div class="metric-card">
-          <div class="metric-title">Ledger Solvency</div>
-          <div class="metric-value" id="mSolvencyState" style="color: var(--accent-green);">BALANCED</div>
-          <div class="metric-sub" id="mJournalTotals">Debits == Credits</div>
+          <div class="metric-title">Ledger</div>
+          <div class="metric-value" id="mSolvencyState" style="color: var(--accent-green);">Balanced</div>
+          <div class="metric-sub" id="mJournalTotals">Debits equal credits</div>
         </div>
 
         <div class="metric-card">
-          <div class="metric-title">Execution Telemetry</div>
-          <div class="metric-value" style="color: var(--accent-purple);" id="mTotalDecisions">0</div>
-          <div class="metric-sub" id="mOrderFillRatio">Orders: 0 | Fills: 0</div>
+          <div class="metric-title">Decisions logged</div>
+          <div class="metric-value" id="mTotalDecisions">0</div>
+          <div class="metric-sub" id="mOrderFillRatio">0 orders, 0 fills</div>
         </div>
       </div>
 
-      <!-- Mark-to-Market Holdings Panel -->
+      <!-- Holdings -->
       <div class="panel">
         <div class="panel-header">
           <div class="panel-title">
-            <span>📈 Securities Holdings (Mark-to-Market Valuation)</span>
-            <span class="badge badge-purple" id="wHoldingsBadge">0 Assets Held</span>
+            <span>Holdings</span>
+            <span class="badge badge-purple" id="wHoldingsBadge">0 positions</span>
           </div>
-          <span style="font-size:0.8rem; color:var(--text-muted);">Real-time pricing via NSE Live Quotes</span>
+          <span style="font-size:0.8rem; color:var(--text-muted);">Valued at the last price</span>
         </div>
         <table id="walletHoldingsTable">
           <thead>
             <tr>
               <th>Symbol</th>
-              <th>Shares (Units)</th>
-              <th>Avg Buy Price</th>
-              <th>Market Price</th>
-              <th>Invested Capital</th>
-              <th>Current Valuation</th>
+              <th>Shares</th>
+              <th>Avg. cost</th>
+              <th>Last price</th>
+              <th>Cost basis</th>
+              <th>Market value</th>
               <th>Unrealized P&L</th>
               <th>Action</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:2rem;">No securities currently owned. Open <strong>Live Market Data</strong> to execute a paper trade.</td></tr>
+            <tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:2rem;">No holdings yet. Place a trade from <strong>Market data</strong>.</td></tr>
           </tbody>
         </table>
       </div>
 
-      <!-- Capital & Equity Breakdown Panel -->
+      <!-- Capital summary -->
       <div class="panel">
         <div class="panel-header">
-          <div class="panel-title">💰 Capital & Equity Breakdown</div>
-          <span style="font-size:0.8rem; color:var(--text-muted);">Real-time financial position</span>
+          <div class="panel-title">Capital summary</div>
+          <span style="font-size:0.8rem; color:var(--text-muted);">As of the last refresh</span>
         </div>
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:1rem; font-family:var(--font-mono); font-size:0.875rem;">
-          <div style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:8px; border:1px solid var(--border-subtle);">
-            <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase;">Initial Virtual Capital</div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:1rem; font-size:0.875rem;">
+          <div style="background:rgba(24, 32, 29, 0.02); padding:1rem; border-radius:8px; border:1px solid var(--border-subtle);">
+            <div style="color:var(--text-muted); font-size:0.75rem;">Starting capital</div>
             <strong id="wInitialCapital" style="font-size:1.1rem; display:block; margin-top:0.3rem;">₹100,000.00</strong>
           </div>
-          <div style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:8px; border:1px solid var(--border-subtle);">
-            <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase;">Securities Cost Basis</div>
+          <div style="background:rgba(24, 32, 29, 0.02); padding:1rem; border-radius:8px; border:1px solid var(--border-subtle);">
+            <div style="color:var(--text-muted); font-size:0.75rem;">Cost basis</div>
             <strong id="wInvestedCapital" style="font-size:1.1rem; display:block; margin-top:0.3rem;">₹0.00</strong>
           </div>
-          <div style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:8px; border:1px solid var(--border-subtle);">
-            <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase;">Market Valuation</div>
-            <strong id="wSecuritiesValue" style="color:var(--accent-cyan); font-size:1.1rem; display:block; margin-top:0.3rem;">₹0.00</strong>
+          <div style="background:rgba(24, 32, 29, 0.02); padding:1rem; border-radius:8px; border:1px solid var(--border-subtle);">
+            <div style="color:var(--text-muted); font-size:0.75rem;">Market value</div>
+            <strong id="wSecuritiesValue" style="font-size:1.1rem; display:block; margin-top:0.3rem;">₹0.00</strong>
           </div>
-          <div style="background:rgba(255,255,255,0.02); padding:1rem; border-radius:8px; border:1px solid var(--border-subtle);">
-            <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase;">Unrealized Gains / Losses</div>
+          <div style="background:rgba(24, 32, 29, 0.02); padding:1rem; border-radius:8px; border:1px solid var(--border-subtle);">
+            <div style="color:var(--text-muted); font-size:0.75rem;">Unrealized gain/loss</div>
             <strong id="wUnrealizedPnl" style="font-size:1.1rem; display:block; margin-top:0.3rem;">₹0.00</strong>
           </div>
-          <div style="background:rgba(16,185,129,0.05); padding:1rem; border-radius:8px; border:1px solid rgba(16,185,129,0.25);">
-            <div style="color:var(--text-muted); font-size:0.75rem; text-transform:uppercase;">Total Net Assets</div>
-            <strong id="wSummaryNetAssets" style="color:var(--accent-green); font-size:1.1rem; display:block; margin-top:0.3rem;">₹100,000.00</strong>
+          <div style="background:rgba(30, 123, 74, 0.05); padding:1rem; border-radius:8px; border:1px solid rgba(30, 123, 74, 0.25);">
+            <div style="color:var(--text-muted); font-size:0.75rem;">Net assets</div>
+            <strong id="wSummaryNetAssets" style="font-size:1.1rem; display:block; margin-top:0.3rem;">₹100,000.00</strong>
           </div>
         </div>
       </div>
     </div>
 
     <!-- ================================================================= -->
-    <!-- TAB 2: LIVE MARKET DATA & TRADE EXECUTION                         -->
+    <!-- TAB 2: MARKET DATA AND TRADING -->
     <!-- ================================================================= -->
     <div id="tab-marketdata" class="tab-content">
       <div class="panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">📡 Live Market Data (NSE & BSE Equities)</div>
-            <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Live market quotes via Yahoo Finance v8. Click <strong>⚡ Trade</strong> to execute simulated orders.</p>
+            <div class="panel-title">Market data</div>
+            <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Quotes polled from Yahoo Finance. Use <strong>Trade</strong> to place a paper order.</p>
           </div>
           <div style="display:flex; gap:0.75rem;">
-            <button class="btn btn-secondary" onclick="loadMarketData()">↻ Refresh Quotes</button>
-            <button class="btn" onclick="ingestLiveTicks()">📥 Ingest Into Database</button>
+            <button class="btn btn-secondary" onclick="loadMarketData()">Refresh quotes</button>
+            <button class="btn" onclick="ingestLiveTicks()">Save quotes as ticks</button>
           </div>
         </div>
-        <div id="marketDataWarning" style="display:none; margin-bottom:1rem; padding:0.75rem 1rem; border-radius:8px; background:rgba(244, 63, 94, 0.12); border:1px solid rgba(244, 63, 94, 0.35); color:#fb7185; font-size:0.85rem; align-items:center; gap:0.5rem;">
-          <span>⚠️ <strong>Market Feed Warning:</strong> Unable to connect to live exchange feeds. Using cached market prices.</span>
+        <div id="marketDataWarning" style="display:none; margin-bottom:1rem; padding:0.75rem 1rem; border-radius:8px; background:rgba(179, 38, 30, 0.12); border:1px solid rgba(179, 38, 30, 0.35); color:var(--loss); font-size:0.85rem; align-items:center; gap:0.5rem;">
+          <span><strong>Live quotes unavailable.</strong> Showing cached prices.</span>
         </div>
         <table id="marketDataTable">
           <thead>
             <tr>
               <th>Symbol</th>
               <th>Exchange</th>
-              <th>Current Price</th>
-              <th>Prev Close</th>
-              <th>24h Change</th>
+              <th>Last price</th>
+              <th>Prev. close</th>
+              <th>Change</th>
               <th>Volume</th>
-              <th>Virtual Trade</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
-            <tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:2rem;">Fetching live market data...</td></tr>
+            <tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:2rem;">Loading quotes…</td></tr>
           </tbody>
         </table>
         <div id="ingestFeedback" style="margin-top:1rem;"></div>
       </div>
     </div>
 
-    <!-- Modal: Virtual Trade Execution -->
-    <div id="tradeModal" style="display:none; position:fixed; z-index:9999; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.75); backdrop-filter:blur(6px); justify-content:center; align-items:center;">
-      <div class="panel" style="max-width:540px; width:92%; border-color:var(--accent-cyan); box-shadow:0 0 35px rgba(0,240,255,0.25);">
+    <!-- Trade dialog -->
+    <div id="tradeModal" style="display:none; position:fixed; z-index:9999; top:0; left:0; width:100%; height:100%; background:rgba(24, 32, 29, 0.45); justify-content:center; align-items:center;">
+      <div class="panel" style="max-width:540px; width:92%; border-color:var(--accent-cyan);">
         <div class="panel-header">
-          <div class="panel-title">⚡ Execute Virtual Trade (Paper Mode)</div>
-          <button class="btn btn-secondary" onclick="closeTradeModal()" style="padding:0.2rem 0.6rem;">✕</button>
+          <div class="panel-title">Place a paper trade</div>
+          <button class="btn btn-secondary" onclick="closeTradeModal()" style="padding:0.2rem 0.6rem;">Close</button>
         </div>
         <p style="color:var(--text-muted); font-size:0.8rem; margin-bottom:1rem;">
-          Virtual execution with full regulatory fee breakdown and instantaneous double-entry settlement.
+          Simulated execution. Charges are itemized and the trade settles in the ledger immediately.
         </p>
         
         <div style="display:flex; gap:0.5rem; margin-bottom:1rem;">
-          <button id="btnSideBuy" class="btn" style="flex:1; background:var(--accent-green);" onclick="selectTradeSide('BUY')">BUY</button>
-          <button id="btnSideSell" class="btn btn-secondary" style="flex:1;" onclick="selectTradeSide('SELL')">SELL</button>
+          <button id="btnSideBuy" class="btn" style="flex:1; background:var(--accent-green);" onclick="selectTradeSide('BUY')">Buy</button>
+          <button id="btnSideSell" class="btn btn-secondary" style="flex:1;" onclick="selectTradeSide('SELL')">Sell</button>
         </div>
 
         <div class="form-group">
-          <label style="font-size:0.8rem; color:var(--text-muted);">Stock Symbol</label>
+          <label style="font-size:0.8rem; color:var(--text-muted);">Symbol</label>
           <input type="text" id="tradeSymbol" readonly style="font-weight:700; color:var(--accent-cyan);" />
         </div>
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
           <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Quantity (Shares)</label>
+            <label style="font-size:0.8rem; color:var(--text-muted);">Quantity</label>
             <input type="number" id="tradeQty" value="10" min="1" oninput="updateTradePreview()" />
           </div>
           <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Price per Share (₹)</label>
+            <label style="font-size:0.8rem; color:var(--text-muted);">Price per share (₹)</label>
             <input type="number" id="tradePrice" step="0.05" oninput="updateTradePreview()" />
           </div>
         </div>
 
         <div class="form-group">
-          <label style="font-size:0.8rem; color:var(--text-muted);">Broker Engine (Statutory Schedule)</label>
+          <label style="font-size:0.8rem; color:var(--text-muted);">Fee schedule</label>
           <select id="tradeBroker" onchange="updateTradePreview()">
-            <option value="paper">PaperBroker (Standard Statutory Schedule)</option>
-            <option value="shoonya">Shoonya by Finvasia (₹0 Brokerage)</option>
-            <option value="dhan">DhanHQ (Zero Delivery Brokerage)</option>
-            <option value="kite">Zerodha Kite Connect (Retail Schedule)</option>
+            <option value="paper">Paper broker (standard charges)</option>
+            <option value="shoonya">Shoonya fee schedule (no brokerage)</option>
+            <option value="dhan">Dhan fee schedule (no delivery brokerage)</option>
+            <option value="kite">Kite fee schedule (retail)</option>
           </select>
         </div>
 
-        <!-- Realistic Multi-Line Statutory Charges Preview -->
-        <div style="background:rgba(0,0,0,0.35); border:1px solid var(--border-subtle); border-radius:8px; padding:0.85rem; margin-bottom:1rem; font-family:var(--font-mono); font-size:0.78rem;">
-          <div style="color:var(--text-muted); font-weight:600; margin-bottom:0.4rem;">Statutory Transaction Charges Breakdown:</div>
-          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>Brokerage:</span><span id="prevBrk">₹0.0000</span></div>
-          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>Securities Transaction Tax (STT 0.1%):</span><span id="prevStt">₹0.0000</span></div>
-          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>Exchange Turnover Charges (0.00345%):</span><span id="prevExc">₹0.0000</span></div>
-          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>GST (18% on Brokerage + Exchange):</span><span id="prevGst">₹0.0000</span></div>
-          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>Stamp Duty (0.015% BUY only):</span><span id="prevStm">₹0.0000</span></div>
-          <div style="display:flex; justify-content:space-between; border-top:1px solid rgba(255,255,255,0.08); margin-top:0.4rem; padding-top:0.4rem; font-weight:700;">
-            <span id="prevTotalLabel">Estimated Cash Required:</span><span id="prevTotal" style="color:var(--accent-green);">₹0.0000</span>
+        <!-- Estimated charges -->
+        <div style="background:var(--surface-sunk); border:1px solid var(--border-subtle); border-radius:8px; padding:0.85rem; margin-bottom:1rem; font-family:var(--font-mono); font-size:0.78rem;">
+          <div style="color:var(--text-muted); font-weight:600; margin-bottom:0.4rem;">Estimated charges</div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>Brokerage</span><span id="prevBrk">₹0.0000</span></div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>Securities transaction tax (0.1%)</span><span id="prevStt">₹0.0000</span></div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>Exchange turnover charge (0.00345%)</span><span id="prevExc">₹0.0000</span></div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>GST (18% of brokerage and exchange charge)</span><span id="prevGst">₹0.0000</span></div>
+          <div style="display:flex; justify-content:space-between; margin-bottom:0.2rem;"><span>Stamp duty (0.015%, buys only)</span><span id="prevStm">₹0.0000</span></div>
+          <div style="display:flex; justify-content:space-between; border-top:1px solid rgba(24, 32, 29, 0.08); margin-top:0.4rem; padding-top:0.4rem; font-weight:700;">
+            <span id="prevTotalLabel">Estimated cash required</span><span id="prevTotal" style="color:var(--accent-green);">₹0.0000</span>
           </div>
         </div>
 
-        <button class="btn" style="width:100%; justify-content:center;" onclick="submitVirtualTrade()">Place Virtual Trade</button>
+        <button class="btn" style="width:100%; justify-content:center;" onclick="submitVirtualTrade()">Place trade</button>
         <div id="tradeModalFeedback" style="margin-top:0.75rem;"></div>
       </div>
     </div>
@@ -649,28 +539,28 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">💰 Double-Entry Financial Ledger</div>
-              <p style="color:var(--text-muted); font-size:0.8rem; margin-top:0.2rem;">ACID-compliant journal postings with multi-line statutory accounting</p>
+              <div class="panel-title">Journal</div>
+              <p style="color:var(--text-muted); font-size:0.8rem; margin-top:0.2rem;">Double-entry postings, one line per account</p>
             </div>
             <div style="display:flex; gap:0.5rem; align-items:center;">
-              <input type="text" id="ledgerSearchInput" placeholder="Filter by symbol or account..." style="width:180px; padding:0.35rem 0.65rem; font-size:0.75rem;" oninput="filterLedgerTable()" />
-              <button class="btn btn-secondary btn-sm" onclick="loadJournal()">↻</button>
+              <input type="text" id="ledgerSearchInput" placeholder="Filter by symbol or account" style="width:180px; padding:0.35rem 0.65rem; font-size:0.75rem;" oninput="filterLedgerTable()" />
+              <button class="btn btn-secondary btn-sm" onclick="loadJournal()">Refresh</button>
             </div>
           </div>
           <div style="max-height: 600px; overflow-y: auto;">
             <table id="journalTable">
               <thead>
                 <tr>
-                  <th>Entry Ref</th>
-                  <th>Asset / Side</th>
+                  <th>Entry</th>
+                  <th>Symbol</th>
                   <th>Account</th>
-                  <th>Debit (+)</th>
-                  <th>Credit (-)</th>
+                  <th>Debit</th>
+                  <th>Credit</th>
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
-                <tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:2rem;">Loading financial journal...</td></tr>
+                <tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:2rem;">Loading journal…</td></tr>
               </tbody>
             </table>
           </div>
@@ -680,14 +570,14 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">📦 Causal Provenance Lineage</div>
-              <p style="color:var(--text-muted); font-size:0.8rem; margin-top:0.2rem;">Reconstructs 5-layer history from financial entry to raw tick</p>
+              <div class="panel-title">Trace</div>
+              <p style="color:var(--text-muted); font-size:0.8rem; margin-top:0.2rem;">Follow a journal line back to the market tick that caused it</p>
             </div>
-            <span class="badge badge-cyan" id="traceStatus">Select entry</span>
+            <span class="badge badge-cyan" id="traceStatus">No entry selected</span>
           </div>
           <div class="tree-box" id="traceOutput">
             <div style="color: var(--text-muted); text-align: center; padding: 4rem 1.5rem; line-height:1.7;">
-              👈 Click <strong>"Trace"</strong> on any ledger posting to reconstruct the complete backward lineage graph to its originating market tick.
+              Select <strong>Trace</strong> on a journal line to follow it back through the fill, the order and the strategy decision to the market tick.
             </div>
           </div>
         </div>
@@ -701,13 +591,13 @@
       <div class="panel" style="max-width: 900px; margin: 0 auto;">
         <div class="panel-header">
           <div>
-            <div class="panel-title">⚙️ Strategy Settings & Code Validator</div>
-            <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Static AST safety analyzer & bit-for-bit mathematical purity test</p>
+            <div class="panel-title">Custom strategies</div>
+            <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Strategies are checked for unsafe code and repeatable results before they can run.</p>
           </div>
-          <span class="badge badge-purple">Pre-Execution Safety Verification</span>
+          
         </div>
         <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:1.25rem; line-height:1.6;">
-          Deploy Python trading algorithms with complete execution safety. The engine inspects AST syntax trees to reject unauthorized network/file imports (<code style="color:var(--accent-rose);">os</code>, <code style="color:var(--accent-rose);">socket</code>, <code style="color:var(--accent-rose);">open</code>) and non-deterministic clocks (<code style="color:var(--accent-rose);">datetime.now</code>), then executes a purity smoke test.
+          A strategy is a Python class. Before it is registered, its syntax tree is inspected and network or file access is rejected (<code style="color:var(--accent-rose);">os</code>, <code style="color:var(--accent-rose);">socket</code>, <code style="color:var(--accent-rose);">open</code>) and non-deterministic clocks (<code style="color:var(--accent-rose);">datetime.now</code>), then executes a purity smoke test.
         </p>
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
@@ -716,13 +606,13 @@
             <input type="text" id="stratId" value="momentum_v1" />
           </div>
           <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Class Name</label>
+            <label style="font-size:0.8rem; color:var(--text-muted);">Class name</label>
             <input type="text" id="stratClass" value="MomentumStrategy" />
           </div>
         </div>
 
         <div class="form-group">
-          <label style="font-size:0.8rem; color:var(--text-muted);">Strategy Python Implementation</label>
+          <label style="font-size:0.8rem; color:var(--text-muted);">Code</label>
           <textarea id="stratCode" rows="11" style="font-family:var(--font-mono); font-size:0.8rem;">from decimal import Decimal
 from glassledger.domain.models import Signal, Tick
 from glassledger.domain.strategies.base import BaseStrategy
@@ -740,8 +630,8 @@ class MomentumStrategy(BaseStrategy):
         </div>
 
         <div style="display:flex; gap:1rem;">
-          <button class="btn btn-secondary" onclick="validateCustomStrategy()">🔬 Test Code Purity & Safety</button>
-          <button class="btn" onclick="submitCustomStrategy()">💾 Register Strategy</button>
+          <button class="btn btn-secondary" onclick="validateCustomStrategy()">Check code</button>
+          <button class="btn" onclick="submitCustomStrategy()">Register strategy</button>
         </div>
         <div id="studioFeedback" style="margin-top:1.25rem;"></div>
       </div>
@@ -751,60 +641,60 @@ class MomentumStrategy(BaseStrategy):
     <!-- TAB 5: SIMULATIONS & DIAGNOSTICS (WITH SUBTABS)                   -->
     <!-- ================================================================= -->
     <div id="tab-simulations" class="tab-content">
-      <!-- Sub-navigation for testing & simulations -->
+      <!-- Sub-navigation -->
       <div class="subnav">
-        <button class="subnav-btn active" onclick="switchSimSubTab('runner')">⚡ Simulation Runner</button>
-        <button class="subnav-btn" onclick="switchSimSubTab('diff')">🔬 Divergence Engine</button>
-        <button class="subnav-btn" onclick="switchSimSubTab('reconciler')">🛡️ Consistency Auditor</button>
-        <button class="subnav-btn" onclick="switchSimSubTab('crashlab')">💥 Crash Recovery Lab</button>
-        <button class="subnav-btn" onclick="switchSimSubTab('databases')">🗄️ Database Inspector</button>
+        <button class="subnav-btn active" onclick="switchSimSubTab('runner')">Run</button>
+        <button class="subnav-btn" onclick="switchSimSubTab('diff')">Compare runs</button>
+        <button class="subnav-btn" onclick="switchSimSubTab('reconciler')">Consistency check</button>
+        <button class="subnav-btn" onclick="switchSimSubTab('crashlab')">Crash test</button>
+        <button class="subnav-btn" onclick="switchSimSubTab('databases')">Databases</button>
       </div>
 
       <!-- SUBTAB 1: SIMULATION RUNNER -->
       <div id="subtab-runner" class="sim-subcontent active">
         <div class="panel" style="max-width: 680px; margin: 0 auto;">
           <div class="panel-header">
-            <div class="panel-title">⚡ Execute Historical Trading Simulation</div>
+            <div class="panel-title">Run a strategy on recorded ticks</div>
           </div>
           <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:1.25rem;">
-            Runs strategy over recorded ticks. Every decision envelope is recorded to MongoDB telemetry prior to atomic PostgreSQL ledger settlement.
+            Each decision is written to MongoDB before its trade is settled in PostgreSQL.
           </p>
 
           <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Run Identifier (Unique)</label>
+            <label style="font-size:0.8rem; color:var(--text-muted);">Run ID (must be new)</label>
             <input type="text" id="simRunId" value="run_003" />
           </div>
 
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
             <div class="form-group">
-              <label style="font-size:0.8rem; color:var(--text-muted);">Trading Strategy</label>
+              <label style="font-size:0.8rem; color:var(--text-muted);">Strategy</label>
               <select id="simStrategy">
-                <option value="rsi_v1">Wilder's RSI (rsi_v1)</option>
-                <option value="ma_v1">Dual SMA Crossover (ma_v1)</option>
+                <option value="rsi_v1">RSI threshold (rsi_v1)</option>
+                <option value="ma_v1">Moving-average crossover (ma_v1)</option>
               </select>
             </div>
             <div class="form-group">
-              <label style="font-size:0.8rem; color:var(--text-muted);">Market Dataset</label>
+              <label style="font-size:0.8rem; color:var(--text-muted);">Dataset</label>
               <input type="text" id="simDataset" value="baseline_ticks" />
             </div>
           </div>
 
           <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Inject Perturbation Seq (Optional - For Divergence Testing)</label>
-            <input type="number" id="simDropSeq" placeholder="Leave empty for unperturbed baseline" />
+            <label style="font-size:0.8rem; color:var(--text-muted);">Skip one tick (optional, for comparing runs)</label>
+            <input type="number" id="simDropSeq" placeholder="Leave empty for a normal run" />
           </div>
 
           <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Broker Engine Seam</label>
+            <label style="font-size:0.8rem; color:var(--text-muted);">Fee schedule</label>
             <select id="simBroker">
-              <option value="paper">PaperBroker (Deterministic Offline, Regulatory Fees)</option>
-              <option value="shoonya">Shoonya by Finvasia (₹0 Brokerage API)</option>
-              <option value="dhan">DhanHQ API (Zero Delivery Brokerage)</option>
-              <option value="kite">Zerodha Kite Connect (Retail Schedule)</option>
+              <option value="paper">Paper broker (standard charges)</option>
+              <option value="shoonya">Shoonya fee schedule (no brokerage)</option>
+              <option value="dhan">Dhan fee schedule (no delivery brokerage)</option>
+              <option value="kite">Kite fee schedule (retail)</option>
             </select>
           </div>
 
-          <button class="btn" style="width:100%; justify-content:center; margin-top:0.5rem;" onclick="triggerRun()">Launch Execution</button>
+          <button class="btn" style="width:100%; justify-content:center; margin-top:0.5rem;" onclick="triggerRun()">Start run</button>
           <div id="simOutput" style="margin-top:1.25rem;"></div>
         </div>
       </div>
@@ -814,21 +704,21 @@ class MomentumStrategy(BaseStrategy):
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">🔬 Differential Diagnostic Engine</div>
-              <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Aligns execution streams strictly by sequence number to isolate divergence layer</p>
+              <div class="panel-title">Compare two runs</div>
+              <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Lines two runs up by sequence number and reports where they first differ.</p>
             </div>
             <div style="display:flex; gap:0.75rem; align-items:center;">
-              <input type="text" id="diffRun1" value="run_001" style="width:130px;" placeholder="Baseline Run" />
-              <input type="text" id="diffRun2" value="run_002" style="width:130px;" placeholder="Perturbed Run" />
-              <button class="btn" onclick="executeDiff()">Run Comparison</button>
+              <input type="text" id="diffRun1" value="run_001" style="width:130px;" placeholder="Baseline run" />
+              <input type="text" id="diffRun2" value="run_002" style="width:130px;" placeholder="Comparison run" />
+              <button class="btn" onclick="executeDiff()">Compare</button>
             </div>
           </div>
           <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:1.5rem;">
-            Classifies divergence into 4 distinct architectural layers: <strong>INPUT</strong> (missing market tick), <strong>OBSERVATION</strong> (indicator delta), <strong>DECISION</strong> (signal flip), or <strong>SETTLEMENT</strong> (execution mismatch).
+            A difference is reported as one of four kinds: <strong>input</strong> (a market tick is missing), <strong>observation</strong> (indicator values differ), <strong>decision</strong> (the signal differs) or <strong>settlement</strong> (the resulting trade differs).
           </p>
           <div id="diffResultsArea">
             <div style="text-align:center; padding: 3rem; color:var(--text-muted);">
-              Enter two run IDs and click <strong>"Run Comparison"</strong> to execute sequence-aligned stream differencing.
+              Enter two run IDs and select <strong>Compare</strong>.
             </div>
           </div>
         </div>
@@ -839,17 +729,17 @@ class MomentumStrategy(BaseStrategy):
         <div class="panel">
           <div class="panel-header">
             <div>
-              <div class="panel-title">🛡️ Cross-Store Consistency Auditor</div>
-              <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Audits MongoDB decision envelopes against PostgreSQL ledger transactions</p>
+              <div class="panel-title">Consistency check</div>
+              <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Compares the decisions in MongoDB with the orders and fills in PostgreSQL.</p>
             </div>
-            <button class="btn" onclick="loadReconciliation()">Run Consistency Audit</button>
+            <button class="btn" onclick="loadReconciliation()">Run check</button>
           </div>
           <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:1.25rem;">
-            Enforces write ordering where MongoDB decision snapshots are permanently committed before PostgreSQL settlement commits. Detects and flags harmless unexecuted decisions vs critical orphan ledger entries.
+            Decisions are saved before trades settle, so a decision without an order is harmless (the trade never settled). An order or fill without a decision is an error.
           </p>
           <div id="reconciliationResultsArea">
             <div style="text-align:center; padding: 3rem; color:var(--text-muted);">
-              Click <strong>"Run Consistency Audit"</strong> to verify dual-store consistency.
+              Select <strong>Run check</strong> to compare the two databases.
             </div>
           </div>
         </div>
@@ -860,16 +750,16 @@ class MomentumStrategy(BaseStrategy):
         <div class="panel" style="max-width: 800px; margin: 0 auto;">
           <div class="panel-header">
             <div>
-              <div class="panel-title">💥 Live OS-Level SIGKILL Crash Recovery Lab</div>
-              <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Subprocess crash verification with zero database corruption</p>
+              <div class="panel-title">Crash test</div>
+              <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Kills a process in the middle of a transaction and checks that nothing was saved.</p>
             </div>
-            <span class="badge badge-rose">Brutal OS Process Kill</span>
+            
           </div>
           <p style="color:var(--text-main); font-size:0.9rem; line-height:1.6; margin-bottom:1.5rem;">
-            Proves ledger durability by spawning an independent OS child process that mutates balances (<code style="color:var(--accent-rose);">-₹5,000</code>) and prepares an uncommitted order. Mid-transaction, the parent process abruptly issues <code style="color:var(--accent-rose);">SIGKILL (kill -9)</code>. The test asserts 100% rollback with zero orphan rows.
+            A separate process lowers the balance by <code>₹5,000</code> and inserts an order inside an open transaction, and is then killed before it commits. The balance and order table are re-read to confirm nothing was saved.
           </p>
           <button class="btn btn-danger" style="font-size:0.95rem; padding:0.75rem 1.5rem;" onclick="triggerCrashDemo()">
-            ⚡ Execute Subprocess SIGKILL Crash Test
+            Run crash test
           </button>
           <div id="crashOutput" style="margin-top:1.5rem;"></div>
         </div>
@@ -880,18 +770,18 @@ class MomentumStrategy(BaseStrategy):
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1.5rem;">
           <div class="panel">
             <div class="panel-header">
-              <div class="panel-title">🏛️ Relational Ledger (PostgreSQL)</div>
-              <span class="badge badge-green" id="relationalEngineBadge">ACID Financial Store</span>
+              <div class="panel-title">PostgreSQL (ledger)</div>
+              <span class="badge badge-green" id="relationalEngineBadge">Accounts and trades</span>
             </div>
-            <div id="relationalTablesList">Loading tables...</div>
+            <div id="relationalTablesList">Loading tables…</div>
           </div>
 
           <div class="panel">
             <div class="panel-header">
-              <div class="panel-title">🍃 Document Telemetry (MongoDB)</div>
-              <span class="badge badge-purple">Time-Series & Telemetry</span>
+              <div class="panel-title">MongoDB (decisions and ticks)</div>
+              <span class="badge badge-purple">Decisions and market data</span>
             </div>
-            <div id="documentCollectionsList">Loading collections...</div>
+            <div id="documentCollectionsList">Loading collections…</div>
           </div>
         </div>
       </div>
@@ -952,32 +842,48 @@ class MomentumStrategy(BaseStrategy):
         const data = await res.json();
         
         document.getElementById('headerDbMode').innerText = data.db_mode;
-        document.getElementById('mWalletBalance').innerText = '₹' + parseFloat(data.investor.wallet_balance || 0).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-        document.getElementById('mReservedCash').innerText = 'Reserved: ₹' + parseFloat(data.investor.reserved_cash || 0).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        document.getElementById('mWalletBalance').innerText = inr(data.investor.wallet_balance || 0);
+        document.getElementById('mReservedCash').innerText = inr(data.investor.reserved_cash || 0) + ' reserved';
 
         const isBalanced = data.journal_totals.is_balanced;
         const solvEl = document.getElementById('mSolvencyState');
-        solvEl.innerText = isBalanced ? 'BALANCED' : 'UNBALANCED';
+        solvEl.innerText = isBalanced ? 'Balanced' : 'Unbalanced';
         solvEl.style.color = isBalanced ? 'var(--accent-green)' : 'var(--accent-rose)';
-        document.getElementById('mJournalTotals').innerText = `Debits: ₹${parseFloat(data.journal_totals.total_debit).toFixed(2)} == Credits: ₹${parseFloat(data.journal_totals.total_credit).toFixed(2)}`;
+        document.getElementById('mJournalTotals').innerText = isBalanced
+          ? `Debits and credits ${inr(data.journal_totals.total_debit)}`
+          : `Debits ${inr(data.journal_totals.total_debit)}, credits ${inr(data.journal_totals.total_credit)}`;
 
         document.getElementById('mTotalDecisions').innerText = (data.counts.decisions || 0).toLocaleString();
-        document.getElementById('mOrderFillRatio').innerText = `Orders: ${data.counts.orders} | Fills: ${data.counts.fills}`;
+        document.getElementById('mOrderFillRatio').innerText = `${data.counts.orders} orders, ${data.counts.fills} fills`;
       } catch (err) {
         console.error("Failed to load overview", err);
       }
     }
 
-    // Friendly Human-Readable Account Formatter
+    // Money: Indian digit grouping, fixed decimals, minus sign before the rupee symbol.
+    function inr(value, opts = {}) {
+      const n = parseFloat(value);
+      if (isNaN(n)) return '–';
+      const digits = opts.digits ?? 2;
+      const body = Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+      const sym = opts.currency === 'USD' ? '$' : '₹';
+      if (n < 0) return '−' + sym + body;
+      return (opts.signed && n > 0 ? '+' + sym : sym) + body;
+    }
+
+    // Account display names
     function formatAccountBadge(acct) {
-      if (acct === 'CASH') return '<span class="account-pill pill-cash">💵 Cash Balance</span>';
-      if (acct === 'SECURITIES_AT_COST') return '<span class="account-pill pill-sec">📈 Stock Assets</span>';
-      if (acct === 'BROKERAGE_EXPENSE') return '<span class="account-pill pill-fee">💼 Brokerage</span>';
-      if (acct === 'STT_EXPENSE') return '<span class="account-pill pill-tax">🏛️ Securities Tax (STT)</span>';
-      if (acct === 'EXCHANGE_FEE_EXPENSE') return '<span class="account-pill pill-fee">⚡ Exchange Turnover</span>';
-      if (acct === 'GST_EXPENSE') return '<span class="account-pill pill-tax">🧾 GST Tax (18%)</span>';
-      if (acct === 'STAMP_DUTY_EXPENSE') return '<span class="account-pill pill-tax">📜 Stamp Duty</span>';
-      return `<span class="account-pill pill-fee">💸 ${acct}</span>`;
+      if (acct === 'CASH') return '<span class="account-pill pill-cash">Cash</span>';
+      if (acct === 'SECURITIES_AT_COST') return '<span class="account-pill pill-sec">Securities at cost</span>';
+      if (acct === 'BROKERAGE_EXPENSE') return '<span class="account-pill pill-fee">Brokerage</span>';
+      if (acct === 'STT_EXPENSE') return '<span class="account-pill pill-tax">Securities transaction tax</span>';
+      if (acct === 'EXCHANGE_FEE_EXPENSE') return '<span class="account-pill pill-fee">Exchange charges</span>';
+      if (acct === 'GST_EXPENSE') return '<span class="account-pill pill-tax">GST</span>';
+      if (acct === 'STAMP_DUTY_EXPENSE') return '<span class="account-pill pill-tax">Stamp duty</span>';
+      if (acct === 'REALIZED_GAIN_LOSS') return '<span class="account-pill pill-sec">Realized gain/loss</span>';
+      if (acct === 'OWNER_EQUITY') return '<span class="account-pill pill-cash">Owner equity</span>';
+      if (acct === 'FEE_EXPENSE') return '<span class="account-pill pill-fee">Fees</span>';
+      return `<span class="account-pill pill-fee">${acct}</span>`;
     }
 
     // Helper: Truncate IDs to readable badges
@@ -1004,17 +910,17 @@ class MomentumStrategy(BaseStrategy):
       const tbody = document.querySelector('#journalTable tbody');
       tbody.innerHTML = '';
       if (!rows || rows.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:2rem;">No journal entries found. Execute a trade or run a simulation!</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:2rem;">No journal entries yet. Place a trade or start a run to create some.</td></tr>';
         return;
       }
       rows.forEach(r => {
         const debitNum = parseFloat(r.debit || 0);
         const creditNum = parseFloat(r.credit || 0);
-        const debitHtml = debitNum > 0 ? `<span style="color:var(--accent-green); font-weight:600;">+₹${debitNum.toFixed(4)}</span>` : '<span style="color:rgba(255,255,255,0.2);">-</span>';
-        const creditHtml = creditNum > 0 ? `<span style="color:var(--accent-rose); font-weight:600;">-₹${creditNum.toFixed(4)}</span>` : '<span style="color:rgba(255,255,255,0.2);">-</span>';
+        const debitHtml = debitNum > 0 ? inr(debitNum, {digits: 4}) : '';
+        const creditHtml = creditNum > 0 ? inr(creditNum, {digits: 4}) : '';
 
         const shortEntry = compactId(r.entry_id, 7, 7);
-        const symbolBadge = r.symbol ? `<span class="badge ${r.side === 'BUY' ? 'badge-green' : 'badge-rose'}" style="margin-right:0.35rem;">${r.side || 'TRADE'}</span><strong>${r.symbol}</strong>` : '<span style="color:var(--text-muted);">–</span>';
+        const symbolBadge = r.symbol ? `<span style="white-space:nowrap;"><strong>${r.symbol}</strong> <span class="badge ${r.side === 'BUY' ? 'badge-green' : 'badge-rose'}" style="margin-left:0.3rem;">${r.side === 'BUY' ? 'Buy' : (r.side === 'SELL' ? 'Sell' : 'Trade')}</span></span>` : '<span style="color:var(--text-muted);">–</span>';
 
         tbody.innerHTML += `
           <tr>
@@ -1051,7 +957,7 @@ class MomentumStrategy(BaseStrategy):
     async function traceEntry(entryId) {
       document.getElementById('traceStatus').innerText = compactId(entryId, 8, 8);
       const box = document.getElementById('traceOutput');
-      box.innerHTML = '<div style="color:var(--accent-cyan); padding:3rem; text-align:center;">Traversing cross-store causal lineage backwards...</div>';
+      box.innerHTML = '<div style="color:var(--accent-cyan); padding:3rem; text-align:center;">Tracing…</div>';
       
       try {
         const res = await fetch('/api/trace/' + encodeURIComponent(entryId));
@@ -1066,8 +972,8 @@ class MomentumStrategy(BaseStrategy):
         if (data.capital_event) {
           const ce = data.capital_event;
           box.innerHTML = `
-            <div><strong>💰 Journal Entry:</strong> ${j.account} (Debit ₹${j.debit}, Credit ₹${j.credit})<br><small>${j.created_at}</small></div>
-            <div style="margin-top:8px;"><strong>🏦 Capital Event:</strong> ${ce.event_id}<br>
+            <div><strong>Journal entry:</strong> ${j.account} (Debit ₹${j.debit}, Credit ₹${j.credit})<br><small>${j.created_at}</small></div>
+            <div style="margin-top:8px;"><strong>Capital event:</strong> ${ce.event_id}<br>
               ${ce.event_type} of ₹${ce.amount} for investor ${ce.investor_id}<br>
               <small>Owner capital movement; no market decision or tick is involved.</small></div>`;
           return;
@@ -1082,42 +988,42 @@ class MomentumStrategy(BaseStrategy):
 
         box.innerHTML = `
           <div style="font-size:0.875rem; font-weight:700; color:var(--accent-green); margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center;">
-            <span>✔ Complete Lineage Verified</span>
-            <span class="badge badge-green">Zero Causal Drift</span>
+            <span>Trace complete</span>
+            <span class="badge badge-green">5 steps</span>
           </div>
           
           <div class="tree-node journal">
-            <div style="color:var(--accent-amber); font-weight:600; margin-bottom:0.3rem;">1. 💰 Financial Ledger Entry (PostgreSQL)</div>
+            <div style="color:var(--accent-amber); font-weight:600; margin-bottom:0.3rem;">1. Journal entry (PostgreSQL)</div>
             <div>Account: <strong>${j.account}</strong></div>
             <div>Debit: <span style="color:var(--accent-green); font-weight:600;">₹${j.debit}</span> | Credit: <span style="color:var(--accent-rose); font-weight:600;">₹${j.credit}</span></div>
             <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.25rem;">Timestamp: ${j.created_at}</div>
           </div>
 
           <div class="tree-node fill">
-            <div style="color:var(--accent-cyan); font-weight:600; margin-bottom:0.3rem;">2. ⚡ Execution Fill</div>
+            <div style="color:var(--accent-cyan); font-weight:600; margin-bottom:0.3rem;">2. Fill</div>
             <div>Fill ID: <strong>${compactId(f.fill_id, 10, 8)}</strong></div>
-            <div>Quantity: <strong>${f.quantity} shares</strong> @ ₹${f.price} (Statutory Fees: ₹${f.fee})</div>
+            <div>Quantity: <strong>${f.quantity} shares</strong> @ ₹${f.price} (fees ₹${f.fee})</div>
             <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.25rem;">Settled: ${f.executed_at}</div>
           </div>
 
           <div class="tree-node order">
-            <div style="color:var(--accent-purple); font-weight:600; margin-bottom:0.3rem;">3. 📋 Order Intent (Reservation Locked)</div>
+            <div style="color:var(--accent-purple); font-weight:600; margin-bottom:0.3rem;">3. Order</div>
             <div>Order ID: <strong>${compactId(o.order_id, 10, 8)}</strong></div>
             <div>Side: <span class="badge ${o.side === 'BUY' ? 'badge-green' : 'badge-rose'}">${o.side}</span> | Asset: <strong>${o.symbol}</strong> @ ₹${o.price}</div>
             <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.25rem;">Decision Link: ${compactId(o.decision_ref, 10, 8)}</div>
           </div>
 
           <div class="tree-node decision">
-            <div style="color:var(--accent-rose); font-weight:600; margin-bottom:0.3rem;">4. 🧠 Strategy VM Decision (MongoDB)</div>
+            <div style="color:var(--accent-rose); font-weight:600; margin-bottom:0.3rem;">4. Strategy decision (MongoDB)</div>
             <div>Decision ID: <strong>${compactId(p.decision_id || 'N/A', 10, 8)}</strong></div>
-            <div>Signal Generated: <span class="badge ${p.signal === 'BUY' ? 'badge-green' : 'badge-rose'}">${p.signal || 'N/A'}</span> (Seq #${p.evaluation_seq || 'N/A'})</div>
-            <div style="margin-top:0.4rem; padding-top:0.4rem; border-top:1px solid rgba(255,255,255,0.06); font-size:0.78rem;">
+            <div>Signal: <span class="badge ${p.signal === 'BUY' ? 'badge-green' : 'badge-rose'}">${p.signal || 'N/A'}</span> (Seq #${p.evaluation_seq || 'N/A'})</div>
+            <div style="margin-top:0.4rem; padding-top:0.4rem; border-top:1px solid rgba(24, 32, 29, 0.06); font-size:0.78rem;">
               ${indDetails}
             </div>
           </div>
 
           <div class="tree-node tick">
-            <div style="color:var(--accent-green); font-weight:600; margin-bottom:0.3rem;">5. ⏱️ Originating Market Tick (MongoDB Time-Series)</div>
+            <div style="color:var(--accent-green); font-weight:600; margin-bottom:0.3rem;">5. Market tick (MongoDB)</div>
             <div>Event ID: <strong>${tick.event_id || 'N/A'}</strong></div>
             <div>Tick Price: <strong>₹${tick.price || 'N/A'}</strong> | Volume: ${tick.volume || 'N/A'}</div>
             <div style="font-size:0.75rem; color:var(--text-muted); margin-top:0.25rem;">Tick Time: ${tick.timestamp || 'N/A'}</div>
@@ -1133,7 +1039,7 @@ class MomentumStrategy(BaseStrategy):
       const run1 = document.getElementById('diffRun1').value.trim();
       const run2 = document.getElementById('diffRun2').value.trim();
       const area = document.getElementById('diffResultsArea');
-      area.innerHTML = '<div style="text-align:center; padding:3rem; color:var(--accent-cyan);">Running stream comparator & divergence classification...</div>';
+      area.innerHTML = '<div style="text-align:center; padding:3rem; color:var(--accent-cyan);">Comparing runs…</div>';
 
       try {
         const res = await fetch(`/api/diff?run1=${encodeURIComponent(run1)}&run2=${encodeURIComponent(run2)}`);
@@ -1141,9 +1047,9 @@ class MomentumStrategy(BaseStrategy):
 
         if (data.identical) {
           area.innerHTML = `
-            <div style="background:rgba(16, 185, 129, 0.1); border:1px solid rgba(16, 185, 129, 0.3); border-radius:12px; padding:2rem; text-align:center;">
-              <h3 style="color:var(--accent-green); margin-bottom:0.5rem;">✔ 100% BIT-FOR-BIT DETERMINISTIC PARITY</h3>
-              <p style="color:var(--text-muted);">Verified across ${data.total_sequences_verified} sequence numbers with zero divergence across inputs, observations, decisions, or settlement.</p>
+            <div style="background:rgba(30, 123, 74, 0.1); border:1px solid rgba(30, 123, 74, 0.3); border-radius:6px; padding:2rem; text-align:center;">
+              <h3 style="color:var(--accent-green); margin-bottom:0.5rem;">The runs are identical</h3>
+              <p style="color:var(--text-muted);">No differences in inputs, indicators, decisions or settlement across ${data.total_sequences_verified} sequence numbers.</p>
             </div>
           `;
           return;
@@ -1155,11 +1061,11 @@ class MomentumStrategy(BaseStrategy):
         const r2 = data.run_2_state || {};
 
         area.innerHTML = `
-          <div style="background:rgba(244, 63, 94, 0.1); border:1px solid rgba(244, 63, 94, 0.3); border-radius:12px; padding:1.5rem; margin-bottom:1.5rem;">
+          <div style="background:rgba(179, 38, 30, 0.1); border:1px solid rgba(179, 38, 30, 0.3); border-radius:6px; padding:1.5rem; margin-bottom:1.5rem;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <div>
-                <span class="badge badge-rose" style="font-size:0.85rem;">DIVERGENCE AT SEQUENCE #${seq}</span>
-                <span class="badge badge-amber" style="margin-left:0.5rem; font-size:0.85rem;">LAYER: ${cls}</span>
+                <span class="badge badge-rose" style="font-size:0.85rem;">First difference at sequence ${seq}</span>
+                <span class="badge badge-amber" style="margin-left:0.5rem; font-size:0.85rem;">Kind: ${cls}</span>
               </div>
             </div>
             <p style="color:var(--text-main); margin-top:0.75rem; font-size:0.95rem;">${data.reason}</p>
@@ -1168,29 +1074,29 @@ class MomentumStrategy(BaseStrategy):
           <table>
             <thead>
               <tr>
-                <th>Layer Component</th>
+                <th></th>
                 <th>Baseline (${run1})</th>
                 <th>Comparison (${run2})</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>Trigger Market Tick</strong></td>
+                <td><strong>Market tick</strong></td>
                 <td><code>${JSON.stringify(r1.trigger_tick || 'MISSING')}</code></td>
                 <td><code>${JSON.stringify(r2.trigger_tick || 'MISSING')}</code></td>
               </tr>
               <tr>
-                <td><strong>Indicator State</strong></td>
+                <td><strong>Indicators</strong></td>
                 <td><code>${JSON.stringify(r1.indicator_state || 'N/A')}</code></td>
                 <td><code>${JSON.stringify(r2.indicator_state || 'N/A')}</code></td>
               </tr>
               <tr>
-                <td><strong>Signal Generated</strong></td>
+                <td><strong>Signal</strong></td>
                 <td><span class="badge badge-green">${r1.signal || 'N/A'}</span></td>
                 <td><span class="badge badge-rose">${r2.signal || 'N/A'}</span></td>
               </tr>
               <tr>
-                <td><strong>Settlement Order ID</strong></td>
+                <td><strong>Order</strong></td>
                 <td>${compactId(r1.order_id || 'None')}</td>
                 <td>${compactId(r2.order_id || 'None')}</td>
               </tr>
@@ -1206,13 +1112,13 @@ class MomentumStrategy(BaseStrategy):
     async function loadMarketData() {
       const tbody = document.querySelector('#marketDataTable tbody');
       const warningEl = document.getElementById('marketDataWarning');
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:2rem;">Fetching live NSE & BSE quotes...</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:2rem;">Loading quotes…</td></tr>';
       try {
         const res = await fetch('/api/market-data/live');
         const data = await res.json();
         
         // Show warning only if live data couldn't be fetched or feed is offline
-        const hasOffline = !data.quotes || data.quotes.length === 0 || data.quotes.some(q => q.status && q.status.toUpperCase() !== 'LIVE' && q.status.toUpperCase() !== 'ONLINE');
+        const hasOffline = !data.quotes || data.quotes.length === 0 || data.quotes.some(q => q.status && !/^(LIVE|ONLINE)/.test(q.status.toUpperCase()));
         if (hasOffline) {
           warningEl.style.display = 'flex';
         } else {
@@ -1225,28 +1131,28 @@ class MomentumStrategy(BaseStrategy):
           const color = isUp ? 'var(--accent-green)' : 'var(--accent-rose)';
           tbody.innerHTML += `
             <tr>
-              <td><strong style="color:var(--accent-cyan);">${q.symbol}</strong></td>
+              <td><strong>${q.symbol}</strong></td>
               <td><span class="badge badge-purple">${q.exchange}</span></td>
-              <td style="font-weight:700;">₹${q.price}</td>
-              <td style="color:var(--text-muted);">₹${q.previous_close}</td>
+              <td style="font-weight:600;">${inr(q.price, {currency: q.currency})}</td>
+              <td style="color:var(--text-muted);">${inr(q.previous_close, {currency: q.currency})}</td>
               <td style="color:${color}; font-weight:600;">${q.change} (${q.change_pct})</td>
-              <td>${q.volume.toLocaleString()}</td>
+              <td>${q.volume.toLocaleString('en-IN')}</td>
               <td>
-                <button class="btn btn-sm" style="padding:0.3rem 0.75rem; font-size:0.75rem;" onclick="openTradeModal('${q.symbol}', '${q.price}')">⚡ Trade</button>
+                <button class="btn btn-sm" style="padding:0.3rem 0.75rem; font-size:0.75rem;" onclick="openTradeModal('${q.symbol}', '${q.price}')">Trade</button>
               </td>
             </tr>
           `;
         });
       } catch (err) {
         warningEl.style.display = 'flex';
-        warningEl.innerHTML = `<span>⚠️ <strong>Live Market Feed Offline:</strong> Unable to connect to exchange feed. Real-time prices could not be fetched.</span>`;
-        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--accent-rose); text-align:center; padding:2rem;">Failed to load live feed: ${err}</td></tr>`;
+        warningEl.innerHTML = `<span><strong>Live quotes unavailable.</strong> Prices could not be fetched.</span>`;
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--accent-rose); text-align:center; padding:2rem;">Could not load quotes: ${err}</td></tr>`;
       }
     }
 
     async function ingestLiveTicks() {
       const fb = document.getElementById('ingestFeedback');
-      fb.innerHTML = '<div style="color:var(--accent-cyan);">Ingesting live quotes into MongoDB time-series...</div>';
+      fb.innerHTML = '<div style="color:var(--accent-cyan);">Saving quotes as ticks…</div>';
       try {
         const res = await fetch('/api/market-data/ingest-live', {
           method: 'POST',
@@ -1254,10 +1160,10 @@ class MomentumStrategy(BaseStrategy):
           body: JSON.stringify({ symbols: ["RELIANCE.NS", "TCS.NS", "INFY.NS", "HDFCBANK.NS", "TATAMOTORS.NS"] }),
         });
         const data = await res.json();
-        fb.innerHTML = `<div style="color:var(--accent-green); background:rgba(16,185,129,0.1); padding:0.75rem; border-radius:8px;">✔ Successfully ingested ${data.ingested_count} live NSE ticks into price_history. Total ticks in DB: ${data.total_ticks_in_db}.</div>`;
+        fb.innerHTML = `<div style="color:var(--accent-green); background:rgba(30, 123, 74, 0.1); padding:0.75rem; border-radius:8px;">Saved ${data.ingested_count} ticks. ${data.total_ticks_in_db} ticks stored in total.</div>`;
         loadOverview();
       } catch (err) {
-        fb.innerHTML = `<div style="color:var(--accent-rose);">Ingestion failed: ${err}</div>`;
+        fb.innerHTML = `<div style="color:var(--accent-rose);">Could not save quotes: ${err}</div>`;
       }
     }
 
@@ -1266,7 +1172,7 @@ class MomentumStrategy(BaseStrategy):
       const code = document.getElementById('stratCode').value;
       const className = document.getElementById('stratClass').value.trim();
       const fb = document.getElementById('studioFeedback');
-      fb.innerHTML = '<div style="color:var(--accent-cyan);">Running AST Security Check and Purity Smoke Test...</div>';
+      fb.innerHTML = '<div style="color:var(--accent-cyan);">Checking code…</div>';
 
       try {
         const res = await fetch('/api/strategy/validate', {
@@ -1277,16 +1183,16 @@ class MomentumStrategy(BaseStrategy):
         const data = await res.json();
         if (data.valid) {
           fb.innerHTML = `
-            <div style="background:rgba(16, 185, 129, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
-              <h4 style="color:var(--accent-green);">✔ CODE SAFETY & DETERMINISM VERIFIED</h4>
+            <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
+              <h4 style="color:var(--accent-green);">Code check passed</h4>
               <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.message}</p>
             </div>
           `;
         } else {
           let violList = (data.violations || []).map(v => `<li>${v}</li>`).join('');
           fb.innerHTML = `
-            <div style="background:rgba(244, 63, 94, 0.15); border:1px solid var(--accent-rose); padding:1rem; border-radius:8px;">
-              <h4 style="color:var(--accent-rose);">❌ REJECTED AT ${data.stage}</h4>
+            <div style="background:rgba(179, 38, 30, 0.15); border:1px solid var(--accent-rose); padding:1rem; border-radius:8px;">
+              <h4 style="color:var(--accent-rose);">Rejected at ${data.stage}</h4>
               <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.message}</p>
               <ul style="color:var(--accent-rose); font-size:0.8rem; margin-top:0.5rem; padding-left:1.5rem;">${violList}</ul>
             </div>
@@ -1312,9 +1218,9 @@ class MomentumStrategy(BaseStrategy):
         const data = await res.json();
         if (res.ok) {
           fb.innerHTML = `
-            <div style="background:rgba(16, 185, 129, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
-              <h4 style="color:var(--accent-green);">✔ STRATEGY REGISTERED</h4>
-              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">Registered ${data.strategy_id} into MongoDB collection. Ready for execution in Simulations.</p>
+            <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
+              <h4 style="color:var(--accent-green);">Strategy registered</h4>
+              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.strategy_id} is saved and can be selected under Simulations.</p>
             </div>
           `;
         } else {
@@ -1328,27 +1234,27 @@ class MomentumStrategy(BaseStrategy):
     // Crash Recovery Demo
     async function triggerCrashDemo() {
       const out = document.getElementById('crashOutput');
-      out.innerHTML = '<div style="color:var(--accent-cyan);">Spawning child OS worker, mutating PostgreSQL uncommitted balance, and sending SIGKILL...</div>';
+      out.innerHTML = '<div style="color:var(--accent-cyan);">Running crash test…</div>';
 
       try {
         const res = await fetch('/api/test/crash-recovery', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
         const data = await res.json();
 
         out.innerHTML = `
-          <div style="background:rgba(16, 185, 129, 0.12); border:1px solid var(--accent-green); border-radius:12px; padding:1.5rem;">
+          <div style="background:rgba(30, 123, 74, 0.12); border:1px solid var(--accent-green); border-radius:6px; padding:1.5rem;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
-              <h3 style="color:var(--accent-green);">✔ CRASH SAFETY & TRANSACTION ROLLBACK VERIFIED</h3>
+              <h3 style="color:var(--accent-green);">Rollback confirmed: nothing was saved</h3>
               <span class="badge badge-green">${data.os_kill_signal}</span>
             </div>
             <div style="font-family:var(--font-mono); font-size:0.85rem; line-height:1.8;">
-              <div>Initial Balance: <strong>₹${data.initial_balance}</strong></div>
-              <div>Uncommitted Mutation Attempted: <span style="color:var(--accent-rose);">${data.uncommitted_mutation_attempted}</span></div>
-              <div>Child Process Termination: <strong>Brutal OS SIGKILL (proc.kill())</strong></div>
-              <div>Post-Crash Re-Query Balance: <strong style="color:var(--accent-green);">₹${data.post_crash_balance}</strong> (100% Restored)</div>
-              <div>Orphaned Orders in Database: <strong style="color:var(--accent-green);">${data.orphaned_orders_in_db}</strong></div>
-              <div>Crash & Rollback Elapsed Time: <strong>${data.elapsed_seconds}s</strong></div>
+              <div>Balance before: <strong>₹${data.initial_balance}</strong></div>
+              <div>Uncommitted change: <span style="color:var(--accent-rose);">${data.uncommitted_mutation_attempted}</span></div>
+              <div>Process ended by: <strong>forced kill (proc.kill())</strong></div>
+              <div>Balance after: <strong style="color:var(--accent-green);">₹${data.post_crash_balance}</strong> (unchanged)</div>
+              <div>Orders left behind: <strong style="color:var(--accent-green);">${data.orphaned_orders_in_db}</strong></div>
+              <div>Elapsed: <strong>${data.elapsed_seconds}s</strong></div>
             </div>
-            <div style="margin-top:1rem; padding-top:0.75rem; border-top:1px solid rgba(255,255,255,0.08); font-size:0.825rem; color:var(--text-muted);">
+            <div style="margin-top:1rem; padding-top:0.75rem; border-top:1px solid rgba(24, 32, 29, 0.08); font-size:0.825rem; color:var(--text-muted);">
               ${data.explanation}
             </div>
           </div>
@@ -1369,7 +1275,7 @@ class MomentumStrategy(BaseStrategy):
         rList.innerHTML = '';
         for (const [tbl, info] of Object.entries(data.relational_store.tables)) {
           rList.innerHTML += `
-            <div style="margin-bottom:1rem; padding:1rem; border:1px solid var(--border-subtle); border-radius:8px; background:rgba(0,0,0,0.25);">
+            <div style="margin-bottom:1rem; padding:1rem; border:1px solid var(--border-subtle); border-radius:8px; background:var(--surface-sunk);">
               <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
                 <strong style="color:var(--accent-cyan);">${tbl}</strong>
                 <span class="badge badge-cyan">${info.count} rows</span>
@@ -1383,7 +1289,7 @@ class MomentumStrategy(BaseStrategy):
         mList.innerHTML = '';
         for (const [coll, info] of Object.entries(data.document_store.collections)) {
           mList.innerHTML += `
-            <div style="margin-bottom:1rem; padding:1rem; border:1px solid var(--border-subtle); border-radius:8px; background:rgba(0,0,0,0.25);">
+            <div style="margin-bottom:1rem; padding:1rem; border:1px solid var(--border-subtle); border-radius:8px; background:var(--surface-sunk);">
               <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
                 <strong style="color:var(--accent-purple);">${coll}</strong>
                 <span class="badge badge-purple">${info.count} documents</span>
@@ -1407,7 +1313,7 @@ class MomentumStrategy(BaseStrategy):
       const dropSeq = dropSeqVal ? parseInt(dropSeqVal) : null;
 
       const out = document.getElementById('simOutput');
-      out.innerHTML = '<div style="color:var(--accent-cyan);">Executing simulation...</div>';
+      out.innerHTML = '<div style="color:var(--accent-cyan);">Running…</div>';
 
       try {
         const res = await fetch('/api/run', {
@@ -1418,12 +1324,12 @@ class MomentumStrategy(BaseStrategy):
         const data = await res.json();
         if (res.ok) {
           out.innerHTML = `
-            <div style="background:rgba(16, 185, 129, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
-              <h4 style="color:var(--accent-green); margin-bottom:0.5rem;">✔ Run ${data.run_id} Completed Successfully!</h4>
-              <div>Ticks Evaluated: <strong>${data.ticks_evaluated}</strong></div>
-              <div>Orders Placed: <strong>${data.orders_placed}</strong> | Fills Settled: <strong>${data.fills_settled}</strong></div>
-              <div>Final Wallet Balance: <strong>₹${data.wallet_balance}</strong></div>
-              <div>Double-Entry Total: <strong>₹${data.total_debit}</strong> (Balanced)</div>
+            <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
+              <h4 style="color:var(--accent-green); margin-bottom:0.5rem;">Run ${data.run_id} finished</h4>
+              <div>Ticks evaluated: <strong>${data.ticks_evaluated}</strong></div>
+              <div>Orders placed: <strong>${data.orders_placed}</strong>, fills settled: <strong>${data.fills_settled}</strong></div>
+              <div>Cash balance: <strong>₹${data.wallet_balance}</strong></div>
+              <div>Total debits = total credits: <strong>₹${data.total_debit}</strong></div>
             </div>
           `;
           loadOverview();
@@ -1444,47 +1350,47 @@ class MomentumStrategy(BaseStrategy):
         const p = data.portfolio;
 
         document.getElementById('wNavPerUnit').innerText = '₹' + p.nav_per_unit;
-        document.getElementById('wNoOfUnits').innerText = `Total Units: ${parseFloat(p.no_of_units).toLocaleString('en-IN', {minimumFractionDigits:2})}`;
+        document.getElementById('wNoOfUnits').innerText = `${parseFloat(p.no_of_units).toLocaleString('en-IN', {minimumFractionDigits:2})} units`;
         
         const xirrEl = document.getElementById('wXirr');
         const xirrVal = parseFloat(p.xirr_number || 0);
         xirrEl.innerText = p.xirr;
         xirrEl.style.color = xirrVal >= 0 ? 'var(--accent-green)' : 'var(--accent-rose)';
 
-        document.getElementById('wTotalNetAssets').innerText = '₹' + parseFloat(p.total_net_assets).toLocaleString('en-IN', {minimumFractionDigits: 2});
-        document.getElementById('wTotalPnl').innerText = `P&L: ₹${p.total_pnl} (${p.total_pnl_pct})`;
+        document.getElementById('wTotalNetAssets').innerText = inr(p.total_net_assets);
+        document.getElementById('wTotalPnl').innerText = `P&L ${inr(p.total_pnl, {signed: true})} (${p.total_pnl_pct})`;
         document.getElementById('wTotalPnl').style.color = parseFloat(p.total_pnl) >= 0 ? 'var(--accent-green)' : 'var(--accent-rose)';
 
-        document.getElementById('wInitialCapital').innerText = '₹' + parseFloat(p.initial_capital).toLocaleString('en-IN', {minimumFractionDigits: 2});
-        document.getElementById('wInvestedCapital').innerText = '₹' + parseFloat(p.invested_capital).toLocaleString('en-IN', {minimumFractionDigits: 2});
-        document.getElementById('wSecuritiesValue').innerText = '₹' + parseFloat(p.securities_market_value).toLocaleString('en-IN', {minimumFractionDigits: 2});
+        document.getElementById('wInitialCapital').innerText = inr(p.initial_capital);
+        document.getElementById('wInvestedCapital').innerText = inr(p.invested_capital);
+        document.getElementById('wSecuritiesValue').innerText = inr(p.securities_market_value);
         
         const unEl = document.getElementById('wUnrealizedPnl');
-        unEl.innerText = '₹' + p.unrealized_pnl;
+        unEl.innerText = inr(p.unrealized_pnl, {signed: true});
         unEl.style.color = parseFloat(p.unrealized_pnl) >= 0 ? 'var(--accent-green)' : 'var(--accent-rose)';
-        document.getElementById('wSummaryNetAssets').innerText = '₹' + parseFloat(p.total_net_assets).toLocaleString('en-IN', {minimumFractionDigits: 2});
+        document.getElementById('wSummaryNetAssets').innerText = inr(p.total_net_assets);
 
-        document.getElementById('wHoldingsBadge').innerText = `${data.holdings_count} Assets Held`;
+        document.getElementById('wHoldingsBadge').innerText = `${data.holdings_count} ${data.holdings_count === 1 ? 'position' : 'positions'}`;
 
         const tbody = document.querySelector('#walletHoldingsTable tbody');
         tbody.innerHTML = '';
         if (!data.holdings || data.holdings.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:2rem;">No securities currently owned. Open <strong>Live Market Data</strong> to execute a paper trade.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:2rem;">No holdings yet. Place a trade from <strong>Market data</strong>.</td></tr>';
         } else {
           data.holdings.forEach(h => {
             const isGain = parseFloat(h.unrealized_pnl) >= 0;
             const pnlColor = isGain ? 'var(--accent-green)' : 'var(--accent-rose)';
             tbody.innerHTML += `
               <tr>
-                <td><strong style="color:var(--accent-cyan);">${h.symbol}</strong></td>
-                <td style="font-weight:700;">${h.units.toLocaleString()}</td>
-                <td>₹${h.avg_buy_price}</td>
-                <td style="color:var(--accent-cyan); font-weight:600;">₹${h.current_price}</td>
-                <td>₹${h.invested_value}</td>
-                <td style="font-weight:700;">₹${h.current_value}</td>
-                <td style="color:${pnlColor}; font-weight:600;">${h.unrealized_pnl} (${h.unrealized_pnl_pct})</td>
+                <td><strong>${h.symbol}</strong></td>
+                <td>${h.units.toLocaleString('en-IN')}</td>
+                <td>${inr(h.avg_buy_price)}</td>
+                <td>${inr(h.current_price)}</td>
+                <td>${inr(h.invested_value)}</td>
+                <td style="font-weight:600;">${inr(h.current_value)}</td>
+                <td style="color:${pnlColor}; font-weight:500;">${inr(h.unrealized_pnl, {signed: true})} (${h.unrealized_pnl_pct})</td>
                 <td>
-                  <button class="btn btn-sm" style="padding:0.25rem 0.65rem; font-size:0.75rem;" onclick="openTradeModal('${h.symbol}', '${h.current_price}')">⚡ Trade</button>
+                  <button class="btn btn-sm" style="padding:0.25rem 0.65rem; font-size:0.75rem;" onclick="openTradeModal('${h.symbol}', '${h.current_price}')">Trade</button>
                 </td>
               </tr>
             `;
@@ -1521,13 +1427,13 @@ class MomentumStrategy(BaseStrategy):
         bBuy.style.background = 'var(--accent-green)';
         bSell.className = 'btn btn-secondary';
         bSell.style.background = '';
-        document.getElementById('prevTotalLabel').innerText = 'Estimated Cash Required (Debit):';
+        document.getElementById('prevTotalLabel').innerText = 'Estimated cash required';
       } else {
         bSell.className = 'btn';
         bSell.style.background = 'var(--accent-rose)';
         bBuy.className = 'btn btn-secondary';
         bBuy.style.background = '';
-        document.getElementById('prevTotalLabel').innerText = 'Estimated Cash Proceeds (Credit):';
+        document.getElementById('prevTotalLabel').innerText = 'Estimated proceeds';
       }
       updateTradePreview();
     }
@@ -1575,7 +1481,7 @@ class MomentumStrategy(BaseStrategy):
         return;
       }
 
-      fb.innerHTML = '<div style="color:var(--accent-cyan);">Executing order & settling double-entry statutory postings...</div>';
+      fb.innerHTML = '<div style="color:var(--accent-cyan);">Placing order…</div>';
 
       try {
         const res = await fetch('/api/trade/execute', {
@@ -1586,21 +1492,21 @@ class MomentumStrategy(BaseStrategy):
         const data = await res.json();
         if (res.ok) {
           fb.innerHTML = `
-            <div style="background:rgba(16, 185, 129, 0.15); border:1px solid var(--accent-green); padding:0.85rem; border-radius:8px; font-size:0.825rem;">
-              <h4 style="color:var(--accent-green); margin-bottom:0.4rem;">✔ Trade Executed & Settled!</h4>
-              <div>Fill Ref: <strong>${compactId(data.fill.fill_id, 8, 8)}</strong> @ ₹${data.fill.executed_price}</div>
-              <div>Statutory Fees: <strong>₹${data.fill.total_fee}</strong> (Multi-line balanced journal posted)</div>
-              <div>Updated Portfolio Value: <strong>₹${data.wallet.total_net_assets}</strong> | NAV: <strong>₹${data.wallet.nav_per_unit}</strong></div>
+            <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:0.85rem; border-radius:8px; font-size:0.825rem;">
+              <h4 style="color:var(--accent-green); margin-bottom:0.4rem;">Trade settled</h4>
+              <div>Fill: <strong>${compactId(data.fill.fill_id, 8, 8)}</strong> @ ₹${data.fill.executed_price}</div>
+              <div>Charges: <strong>₹${data.fill.total_fee}</strong>, posted as separate journal lines</div>
+              <div>Net assets: <strong>₹${data.wallet.total_net_assets}</strong>, NAV per unit: <strong>₹${data.wallet.nav_per_unit}</strong></div>
               <div style="margin-top:0.6rem; display:flex; gap:0.5rem;">
-                <button class="btn btn-sm" onclick="switchTab('dashboard'); closeTradeModal();" style="padding:0.3rem 0.6rem; font-size:0.75rem;">View Dashboard</button>
-                <button class="btn btn-sm btn-secondary" onclick="switchTab('ledger'); closeTradeModal();" style="padding:0.3rem 0.6rem; font-size:0.75rem;">Trace in Ledger</button>
+                <button class="btn btn-sm" onclick="switchTab('dashboard'); closeTradeModal();" style="padding:0.3rem 0.6rem; font-size:0.75rem;">View portfolio</button>
+                <button class="btn btn-sm btn-secondary" onclick="switchTab('ledger'); closeTradeModal();" style="padding:0.3rem 0.6rem; font-size:0.75rem;">Open ledger</button>
               </div>
             </div>
           `;
           loadOverview();
           loadWallet();
         } else {
-          fb.innerHTML = `<div style="color:var(--accent-rose); background:rgba(244,63,94,0.1); padding:0.6rem; border-radius:6px;">Execution Failed: ${data.detail}</div>`;
+          fb.innerHTML = `<div style="color:var(--accent-rose); background:rgba(179, 38, 30, 0.1); padding:0.6rem; border-radius:6px;">Execution Failed: ${data.detail}</div>`;
         }
       } catch (err) {
         fb.innerHTML = `<div style="color:var(--accent-rose);">Network error: ${err}</div>`;
@@ -1610,68 +1516,86 @@ class MomentumStrategy(BaseStrategy):
     // Consistency Auditor
     async function loadReconciliation() {
       const area = document.getElementById('reconciliationResultsArea');
-      area.innerHTML = '<div style="text-align:center; padding:3rem; color:var(--accent-cyan);">Auditing MongoDB decision envelopes against PostgreSQL ledger entries...</div>';
+      area.innerHTML = '<div style="text-align:center; padding:3rem; color:var(--accent-cyan);">Checking decisions against orders and fills…</div>';
 
       try {
         const res = await fetch('/api/reconcile');
         const data = await res.json();
 
-        let orphansHtml = '';
-        if (data.orphan_decisions && data.orphan_decisions.length > 0) {
-          orphansHtml += `
-            <div style="margin-top:1rem;">
-              <h5 style="color:var(--accent-amber); margin-bottom:0.4rem;">Harmless Orphan Decisions (Recorded in telemetry, but aborted before settlement):</h5>
-              <table>
-                <thead><tr><th>Decision Ref</th><th>Claimed Order</th><th>Signal</th><th>Audit Status</th></tr></thead>
-                <tbody>
-                  ${data.orphan_decisions.map(d => `<tr><td>${compactId(d.decision_id)}</td><td>${compactId(d.order_id)}</td><td>${d.signal}</td><td><span class="badge badge-amber">${d.status}</span></td></tr>`).join('')}
-                </tbody>
-              </table>
-            </div>
-          `;
+        const n = v => (v || 0).toLocaleString('en-IN');
+        const orphanOrders = data.orphan_orders || [];
+        const orphanFills = data.orphan_fills || [];
+        const orphanDecisions = data.orphan_decisions || [];
+        const hasErrors = orphanOrders.length + orphanFills.length > 0;
+
+        let state;
+        if (hasErrors) {
+          state = { title: 'Errors found', badge: 'Orders or fills without a decision', tone: 'rose' };
+        } else if (orphanDecisions.length) {
+          state = { title: 'No errors', badge: `${n(orphanDecisions.length)} harmless orphan decisions`, tone: 'green' };
+        } else {
+          state = { title: 'The databases are consistent', badge: 'No orphans', tone: 'green' };
+        }
+        const toneColor = state.tone === 'rose' ? 'var(--loss)' : 'var(--gain)';
+        const toneBg = state.tone === 'rose' ? '#FBEBE9' : '#EEF6F1';
+
+        let detailHtml = '';
+        if (hasErrors) {
+          const rows = [
+            ...orphanOrders.map(o => `<tr><td>Order</td><td>${compactId(o.order_id)}</td><td>${compactId(o.decision_ref)}</td></tr>`),
+            ...orphanFills.map(f => `<tr><td>Fill</td><td>${compactId(f.fill_id)}</td><td>${compactId(f.decision_ref)}</td></tr>`),
+          ].join('');
+          detailHtml += `
+            <h4 style="margin:1.25rem 0 0.5rem;">Orders and fills without a logged decision</h4>
+            <table>
+              <thead><tr><th>Record</th><th>ID</th><th>Missing decision</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>`;
+        }
+        if (orphanDecisions.length) {
+          detailHtml += `
+            <h4 style="margin:1.25rem 0 0.25rem;">Decisions without an order</h4>
+            <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:0.5rem;">Harmless: the decision was saved but its trade never settled (for example, the run stopped first).</p>
+            <table>
+              <thead><tr><th>Decision</th><th>Planned order</th><th>Signal</th></tr></thead>
+              <tbody>
+                ${orphanDecisions.map(d => `<tr><td>${compactId(d.decision_id)}</td><td>${compactId(d.order_id)}</td><td>${d.signal === 'BUY' ? 'Buy' : (d.signal === 'SELL' ? 'Sell' : d.signal)}</td></tr>`).join('')}
+              </tbody>
+            </table>`;
         }
 
-        const isGood = data.is_consistent;
-
         area.innerHTML = `
-          <div style="background:${isGood ? 'rgba(16, 185, 129, 0.1)' : 'rgba(245, 158, 11, 0.1)'}; border:1px solid ${isGood ? 'rgba(16, 185, 129, 0.3)' : 'rgba(245, 158, 11, 0.3)'}; border-radius:12px; padding:1.5rem; margin-bottom:1.5rem;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <h3 style="color:${isGood ? 'var(--accent-green)' : 'var(--accent-amber)'}; font-size:1.05rem;">
-                ${isGood ? '✔ 100% CROSS-STORE CONSISTENCY VERIFIED' : '⚠ AUDIT REPORTED ORPHAN ENVELOPES'}
-              </h3>
-              <span class="badge ${isGood ? 'badge-green' : 'badge-amber'}">${isGood ? 'ALL INVARIANTS VALID' : 'AUDIT COMPLETE'}</span>
+          <div style="background:${toneBg}; border:1px solid var(--rule); border-left:3px solid ${toneColor}; border-radius:6px; padding:1rem 1.25rem; margin-bottom:1.25rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
+              <h3 style="color:${toneColor};">${state.title}</h3>
+              <span class="badge badge-${state.tone}">${state.badge}</span>
             </div>
-            <p style="color:var(--text-main); margin-top:0.6rem; font-size:0.9rem;">${data.summary}</p>
+            <p style="margin-top:0.4rem; font-size:0.9rem;">
+              ${n(orphanOrders.length)} orphan orders, ${n(orphanFills.length)} orphan fills, ${n(orphanDecisions.length)} decisions without an order.
+            </p>
           </div>
 
-          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:1rem; margin-bottom:1.5rem;">
-            <div class="metric-card">
-              <div class="metric-title">Decisions Audited</div>
-              <div class="metric-value" style="color:var(--accent-purple);">${data.total_decisions_checked}</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-title">Orders in Ledger</div>
-              <div class="metric-value" style="color:var(--accent-cyan);">${data.total_orders_in_ledger}</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-title">Fills Settled</div>
-              <div class="metric-value" style="color:var(--accent-green);">${data.total_fills_in_ledger}</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-title">Consistent Lineage Chains</div>
-              <div class="metric-value" style="color:var(--accent-green);">${data.consistent_chains_count}</div>
-            </div>
+          <div class="metrics-grid">
+            <div class="metric-card"><div class="metric-title">Decisions checked</div><div class="metric-value">${n(data.total_decisions_checked)}</div></div>
+            <div class="metric-card"><div class="metric-title">Orders</div><div class="metric-value">${n(data.total_orders_in_ledger)}</div></div>
+            <div class="metric-card"><div class="metric-title">Fills</div><div class="metric-value">${n(data.total_fills_in_ledger)}</div></div>
+            <div class="metric-card"><div class="metric-title">Orders linked to a decision</div><div class="metric-value">${n(data.consistent_chains_count)}</div></div>
           </div>
-          ${orphansHtml}
+          ${detailHtml}
         `;
       } catch (err) {
-        area.innerHTML = `<div style="color:var(--accent-rose);">Audit failed: ${err}</div>`;
+        area.innerHTML = `<div style="color:var(--accent-rose);">The check could not run: ${err}</div>`;
       }
     }
 
-    // Initial load
+    // Initial load; ?tab=<name> (and ?sub=<name> for Simulations) opens a tab directly
     loadOverview();
     loadWallet();
+    (() => {
+      const q = new URLSearchParams(location.search);
+      if (q.get('tab')) switchTab(q.get('tab'));
+      if (q.get('sub')) switchSimSubTab(q.get('sub'));
+    })();
   </script>
 </body>
 </html>
