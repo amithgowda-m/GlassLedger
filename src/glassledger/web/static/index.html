@@ -289,6 +289,17 @@
     .form-group { margin-bottom: 0.9rem; }
     .form-group label { display: block; margin-bottom: 0.3rem; }
 
+    .chart-box { position: relative; margin-bottom: 0.75rem; }
+    .chart-box svg { display: block; width: 100%; height: auto; }
+    .chart-caption { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--ink-muted); margin: 0.2rem 0 0.9rem; }
+    .chart-title { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem; }
+    .run-row { cursor: pointer; }
+    .run-row.selected td { background: var(--accent-tint); }
+    .pos { color: var(--gain); }
+    .neg { color: var(--loss); }
+    .muted { color: var(--ink-muted); }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 1rem; }
+
     @media (max-width: 1100px) {
       header { flex-wrap: wrap; padding: 0 1rem; gap: 0.25rem; }
       nav { overflow-x: auto; width: 100%; padding-bottom: 0.1rem; }
@@ -311,6 +322,7 @@
     <!-- Navigation -->
     <nav>
       <button class="nav-btn active" onclick="switchTab('dashboard')">Portfolio</button>
+      <button class="nav-btn" onclick="switchTab('backtests')">Backtests</button>
       <button class="nav-btn" onclick="switchTab('marketdata')">Market data</button>
       <button class="nav-btn" onclick="switchTab('ledger')">Ledger</button>
       <button class="nav-btn" onclick="switchTab('studio')">Strategies</button>
@@ -433,6 +445,51 @@
     </div>
 
     <!-- ================================================================= -->
+    <!-- TAB: BACKTESTS -->
+    <div id="tab-backtests" class="tab-content">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">New backtest</div>
+            <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.2rem;">Runs a strategy over a stored dataset on its own account. Every decision, order and journal line is recorded and can be traced.</p>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Run ID (must be new)</label><input id="btRunId" /></div>
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Strategy</label><select id="btStrategy" onchange="onStrategyChange()"></select></div>
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Dataset</label><select id="btDataset"></select></div>
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Starting capital (₹)</label><input id="btCapital" type="number" value="100000" min="1" /></div>
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Shares per trade</label><input id="btQty" type="number" value="10" min="1" /></div>
+        </div>
+        <div class="form-group">
+          <label class="muted" style="font-size:0.8rem;">Parameters (JSON; pre-filled with the strategy's defaults)</label>
+          <textarea id="btParams" rows="3" style="font-family:var(--font-mono); font-size:0.82rem;"></textarea>
+        </div>
+        <div style="display:flex; gap:0.75rem; align-items:center;">
+          <button class="btn" onclick="startBacktest()">Start backtest</button>
+          <span id="btStartFeedback" class="muted" style="font-size:0.85rem;"></span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">Runs</div>
+            <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.2rem;">Select a run to see its charts, trades and checks.</p>
+          </div>
+          <button class="btn btn-secondary btn-sm" onclick="loadRuns()">Refresh</button>
+        </div>
+        <div style="overflow-x:auto;">
+          <table id="runsTable">
+            <thead><tr><th>Run</th><th>Strategy</th><th>Parameters</th><th>Dataset</th><th>Status</th><th>Return</th><th>Buy &amp; hold</th><th>Max drawdown</th><th>Sharpe</th><th>Fills</th><th>Win rate</th></tr></thead>
+            <tbody><tr><td colspan="11" class="muted" style="text-align:center; padding:2rem;">Loading runs…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel" id="runDetail" style="display:none;"></div>
+    </div>
+
     <!-- TAB 2: MARKET DATA AND TRADING -->
     <!-- ================================================================= -->
     <div id="tab-marketdata" class="tab-content">
@@ -603,30 +660,43 @@
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
           <div class="form-group">
             <label style="font-size:0.8rem; color:var(--text-muted);">Strategy ID</label>
-            <input type="text" id="stratId" value="momentum_v1" />
+            <input type="text" id="stratId" value="mean_reversion_v1" />
           </div>
           <div class="form-group">
             <label style="font-size:0.8rem; color:var(--text-muted);">Class name</label>
-            <input type="text" id="stratClass" value="MomentumStrategy" />
+            <input type="text" id="stratClass" value="MeanReversion" />
           </div>
         </div>
 
         <div class="form-group">
           <label style="font-size:0.8rem; color:var(--text-muted);">Code</label>
-          <textarea id="stratCode" rows="11" style="font-family:var(--font-mono); font-size:0.8rem;">from decimal import Decimal
-from glassledger.domain.models import Signal, Tick
+          <textarea id="stratCode" rows="22" style="font-family:var(--font-mono); font-size:0.8rem;">from decimal import Decimal
+from glassledger.domain.models import Signal
 from glassledger.domain.strategies.base import BaseStrategy
 
-class MomentumStrategy(BaseStrategy):
+
+class MeanReversion(BaseStrategy):
+    """Buy when the price is band_pct below its recent average, sell when it is band_pct above."""
+
     def evaluate(self, state, event, params):
-        new_state = dict(state)
-        price = event.price
-        threshold = Decimal(str(params.get("threshold", "2850.0000")))
-        signal = None
-        if price > threshold:
+        lookback = int(params.get("lookback", 20))
+        band = Decimal(str(params.get("band_pct", "1.5"))) / 100
+        prices = (state.get("prices", []) + [str(event.price)])[-lookback:]
+        new_state = {"prices": prices}
+        if len(prices) < lookback:
+            return new_state, Signal.HOLD, {"mean": None, "bars": len(prices)}
+        mean = sum(Decimal(p) for p in prices) / len(prices)
+        signal = Signal.HOLD
+        if event.price < mean * (1 - band):
             signal = Signal.BUY
-        return new_state, signal, {"threshold": str(threshold), "current_price": str(price)}
+        elif event.price > mean * (1 + band):
+            signal = Signal.SELL
+        return new_state, signal, {"mean": str(mean.quantize(Decimal("0.01"))), "bars": len(prices)}
 </textarea>
+        </div>
+        <div class="form-group">
+          <label style="font-size:0.8rem; color:var(--text-muted);">Default parameters (JSON)</label>
+          <input type="text" id="stratParams" value='{"lookback": 20, "band_pct": "1.5"}' style="font-family:var(--font-mono);" />
         </div>
 
         <div style="display:flex; gap:1rem;">
@@ -643,64 +713,14 @@ class MomentumStrategy(BaseStrategy):
     <div id="tab-simulations" class="tab-content">
       <!-- Sub-navigation -->
       <div class="subnav">
-        <button class="subnav-btn active" onclick="switchSimSubTab('runner')">Run</button>
-        <button class="subnav-btn" onclick="switchSimSubTab('diff')">Compare runs</button>
+        <button class="subnav-btn active" onclick="switchSimSubTab('diff')">Compare runs</button>
         <button class="subnav-btn" onclick="switchSimSubTab('reconciler')">Consistency check</button>
         <button class="subnav-btn" onclick="switchSimSubTab('crashlab')">Crash test</button>
         <button class="subnav-btn" onclick="switchSimSubTab('databases')">Databases</button>
       </div>
 
-      <!-- SUBTAB 1: SIMULATION RUNNER -->
-      <div id="subtab-runner" class="sim-subcontent active">
-        <div class="panel" style="max-width: 680px; margin: 0 auto;">
-          <div class="panel-header">
-            <div class="panel-title">Run a strategy on recorded ticks</div>
-          </div>
-          <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:1.25rem;">
-            Each decision is written to MongoDB before its trade is settled in PostgreSQL.
-          </p>
-
-          <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Run ID (must be new)</label>
-            <input type="text" id="simRunId" value="run_003" />
-          </div>
-
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
-            <div class="form-group">
-              <label style="font-size:0.8rem; color:var(--text-muted);">Strategy</label>
-              <select id="simStrategy">
-                <option value="rsi_v1">RSI threshold (rsi_v1)</option>
-                <option value="ma_v1">Moving-average crossover (ma_v1)</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label style="font-size:0.8rem; color:var(--text-muted);">Dataset</label>
-              <input type="text" id="simDataset" value="baseline_ticks" />
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Skip one tick (optional, for comparing runs)</label>
-            <input type="number" id="simDropSeq" placeholder="Leave empty for a normal run" />
-          </div>
-
-          <div class="form-group">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Fee schedule</label>
-            <select id="simBroker">
-              <option value="paper">Paper broker (standard charges)</option>
-              <option value="shoonya">Shoonya fee schedule (no brokerage)</option>
-              <option value="dhan">Dhan fee schedule (no delivery brokerage)</option>
-              <option value="kite">Kite fee schedule (retail)</option>
-            </select>
-          </div>
-
-          <button class="btn" style="width:100%; justify-content:center; margin-top:0.5rem;" onclick="triggerRun()">Start run</button>
-          <div id="simOutput" style="margin-top:1.25rem;"></div>
-        </div>
-      </div>
-
       <!-- SUBTAB 2: DIVERGENCE ENGINE -->
-      <div id="subtab-diff" class="sim-subcontent">
+      <div id="subtab-diff" class="sim-subcontent active">
         <div class="panel">
           <div class="panel-header">
             <div>
@@ -797,7 +817,7 @@ class MomentumStrategy(BaseStrategy):
       if (tabId === 'reconciler') { tabId = 'simulations'; switchSimSubTab('reconciler'); }
       if (tabId === 'crashlab') { tabId = 'simulations'; switchSimSubTab('crashlab'); }
       if (tabId === 'databases') { tabId = 'simulations'; switchSimSubTab('databases'); }
-      if (tabId === 'simulator') { tabId = 'simulations'; switchSimSubTab('runner'); }
+      if (tabId === 'simulator' || tabId === 'runner') tabId = 'backtests';
 
       document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
       document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
@@ -811,6 +831,7 @@ class MomentumStrategy(BaseStrategy):
       if (tabId === 'dashboard') { loadOverview(); loadWallet(); }
       if (tabId === 'marketdata') loadMarketData();
       if (tabId === 'ledger') loadJournal();
+      if (tabId === 'backtests') loadBacktests();
       if (tabId === 'simulations') {
         const activeSub = document.querySelector('.subnav-btn.active');
         if (activeSub) {
@@ -1221,14 +1242,15 @@ class MomentumStrategy(BaseStrategy):
         const res = await fetch('/api/strategy/submit', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ strategy_id: stratId, name: "Custom " + className, class_name: className, code }),
+          body: JSON.stringify({ strategy_id: stratId, name: className, class_name: className, code,
+                                 default_parameters: JSON.parse(document.getElementById('stratParams').value || '{}') }),
         });
         const data = await res.json();
         if (res.ok) {
           fb.innerHTML = `
             <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
               <h4 style="color:var(--accent-green);">Strategy registered</h4>
-              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.strategy_id} is saved and can be selected under Simulations.</p>
+              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.strategy_id} is saved. <a href="#" onclick="switchTab('backtests'); return false;">Backtest it from the Backtests tab.</a></p>
             </div>
           `;
         } else {
@@ -1596,6 +1618,287 @@ class MomentumStrategy(BaseStrategy):
       }
     }
 
+    // ------------------------------------------------------------------ Backtests
+    let btStrategies = [];
+    let btLoaded = false;
+    let btCurrentRun = null;
+
+    function esc(v) {
+      return String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    }
+
+    function pct(v, signed = true) {
+      if (v === null || v === undefined || v === '') return '<span class="muted">n/a</span>';
+      const n = parseFloat(v);
+      if (!signed) return `${n.toFixed(2)}%`;
+      const cls = n > 0 ? 'pos' : (n < 0 ? 'neg' : '');
+      return `<span class="${cls}">${n > 0 ? '+' : ''}${n.toFixed(2)}%</span>`;
+    }
+
+    function istTime(iso) {
+      if (!iso) return '';
+      return new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+
+    function paramText(p) {
+      return Object.entries(p || {}).map(([k, v]) => `${k}=${v}`).join(', ');
+    }
+
+    async function loadBacktests() {
+      if (!btLoaded) {
+        try {
+          const [strats, datasets] = await Promise.all([
+            fetch('/api/strategies').then(r => r.json()),
+            fetch('/api/datasets').then(r => r.json()),
+          ]);
+          btStrategies = strats;
+          document.getElementById('btStrategy').innerHTML = strats.map(s =>
+            `<option value="${esc(s.strategy_id)}">${esc(s.strategy_id)} (${s.kind === 'custom' ? 'custom' : esc(s.name)})</option>`).join('');
+          document.getElementById('btDataset').innerHTML = datasets.map(d =>
+            `<option value="${esc(d.dataset_name)}">${esc(d.dataset_name)} (${esc(d.symbols.join(', '))}, ${d.ticks.toLocaleString('en-IN')} ticks)</option>`).join('');
+          const preferred = datasets.find(d => d.dataset_name === 'reliance_2025_15m');
+          if (preferred) document.getElementById('btDataset').value = preferred.dataset_name;
+          onStrategyChange();
+          btLoaded = true;
+        } catch (err) {
+          document.getElementById('btStartFeedback').innerText = 'Could not load strategies or datasets: ' + err;
+        }
+      }
+      loadRuns();
+    }
+
+    function onStrategyChange() {
+      const id = document.getElementById('btStrategy').value;
+      const s = btStrategies.find(x => x.strategy_id === id);
+      document.getElementById('btParams').value = JSON.stringify(s ? s.parameters : {}, null, 0);
+      const stamp = new Date().toISOString().slice(5, 16).replace(/[-T:]/g, '');
+      document.getElementById('btRunId').value = `${id}_${stamp}`;
+    }
+
+    async function startBacktest() {
+      const fb = document.getElementById('btStartFeedback');
+      let params;
+      try {
+        params = JSON.parse(document.getElementById('btParams').value || '{}');
+      } catch (err) {
+        fb.innerHTML = '<span class="neg">Parameters must be valid JSON, for example {"period": 21}.</span>';
+        return;
+      }
+      const body = {
+        run_id: document.getElementById('btRunId').value.trim(),
+        strategy: document.getElementById('btStrategy').value,
+        dataset: document.getElementById('btDataset').value,
+        initial_capital: document.getElementById('btCapital').value || '100000',
+        quantity: parseInt(document.getElementById('btQty').value || '10', 10),
+        parameters: params,
+      };
+      if (!body.run_id) { fb.innerHTML = '<span class="neg">Enter a run ID.</span>'; return; }
+      fb.innerText = 'Running… every bar is evaluated, logged and settled, so a year of 15-minute data takes a little while.';
+      try {
+        const res = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await res.json();
+        if (!res.ok) { fb.innerHTML = `<span class="neg">${esc(data.detail)}</span>`; return; }
+        fb.innerHTML = `<span class="pos">Run ${esc(data.run_id)} finished:</span> return ${pct(data.metrics.total_return_pct)}, ${data.fills_settled} fills, ${data.orders_rejected} rejected.`;
+        onStrategyChange();
+        await loadRuns();
+        openRun(data.run_id);
+      } catch (err) {
+        fb.innerHTML = `<span class="neg">The run could not start: ${esc(err)}</span>`;
+      }
+    }
+
+    async function loadRuns() {
+      const tbody = document.querySelector('#runsTable tbody');
+      try {
+        const runs = await fetch('/api/runs').then(r => r.json());
+        if (!runs.length) {
+          tbody.innerHTML = '<tr><td colspan="11" class="muted" style="text-align:center; padding:2rem;">No backtests yet. Start one above.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = runs.map(r => `
+          <tr class="run-row ${r.run_id === btCurrentRun ? 'selected' : ''}" onclick="openRun('${esc(r.run_id)}')">
+            <td><strong>${esc(r.run_id)}</strong></td>
+            <td>${esc(r.strategy_id)}</td>
+            <td class="muted" style="font-size:0.8rem;">${esc(paramText(r.parameters))}</td>
+            <td>${esc(r.dataset_name)}</td>
+            <td>${r.status === 'COMPLETED' ? 'Completed' : `<span class="neg">${esc(r.status.toLowerCase())}</span>`}</td>
+            <td>${pct(r.total_return_pct)}</td>
+            <td>${pct(r.buy_and_hold_return_pct)}</td>
+            <td>${pct(r.max_drawdown_pct)}</td>
+            <td>${r.sharpe_ratio ?? '<span class="muted">n/a</span>'}</td>
+            <td>${r.fills ?? ''}</td>
+            <td>${pct(r.win_rate_pct, false)}</td>
+          </tr>`).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="11" class="neg">Could not load runs: ${esc(err)}</td></tr>`;
+      }
+    }
+
+    // A simple SVG line chart over bar index. markers: [{i, type: 'BUY'|'SELL', title}]
+    function svgChart(points, key, opts = {}) {
+      const W = 1000, H = opts.height || 220, padL = 72, padR = 12, padT = 12, padB = 12;
+      if (!points.length) return '<p class="muted">No data.</p>';
+      const ys = points.map(p => parseFloat(p[key]));
+      let lo = Math.min(...ys, ...(opts.baseline !== undefined ? [opts.baseline] : []));
+      let hi = Math.max(...ys, ...(opts.baseline !== undefined ? [opts.baseline] : []));
+      if (hi === lo) { hi += 1; lo -= 1; }
+      const x = i => padL + (W - padL - padR) * (points.length === 1 ? 0 : i / (points.length - 1));
+      const y = v => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
+      const path = ys.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+      const fmt = opts.fmt || (v => v.toFixed(2));
+      let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || key)}">`;
+      for (const v of [hi, (hi + lo) / 2, lo]) {
+        svg += `<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="#E3E7E3" stroke-width="1"/>`;
+        svg += `<text x="${padL - 8}" y="${y(v) + 4}" text-anchor="end" font-size="12" fill="#5B6661">${esc(fmt(v))}</text>`;
+      }
+      if (opts.baseline !== undefined) {
+        svg += `<line x1="${padL}" x2="${W - padR}" y1="${y(opts.baseline)}" y2="${y(opts.baseline)}" stroke="#8A948F" stroke-dasharray="5 4" stroke-width="1"/>`;
+      }
+      if (opts.area) {
+        svg += `<path d="${path}L${x(points.length - 1)},${y(Math.min(0, hi))}L${x(0)},${y(Math.min(0, hi))}Z" fill="${opts.color}" fill-opacity="0.12" stroke="none"/>`;
+      }
+      svg += `<path d="${path}" fill="none" stroke="${opts.color || '#18201D'}" stroke-width="1.6"/>`;
+      for (const m of (opts.markers || [])) {
+        const cx = x(m.i), cy = y(ys[m.i]);
+        const tri = m.type === 'BUY'
+          ? `M${cx},${cy + 6} l6,10 l-12,0 Z`
+          : `M${cx},${cy - 6} l6,-10 l-12,0 Z`;
+        svg += `<path d="${tri}" fill="${m.type === 'BUY' ? '#1E7B4A' : '#B3261E'}"><title>${esc(m.title)}</title></path>`;
+      }
+      return svg + '</svg>';
+    }
+
+    async function openRun(runId) {
+      btCurrentRun = runId;
+      document.querySelectorAll('#runsTable .run-row').forEach(tr => tr.classList.toggle('selected', tr.textContent.trim().startsWith(runId)));
+      const box = document.getElementById('runDetail');
+      box.style.display = 'block';
+      box.innerHTML = `<p class="muted">Loading ${esc(runId)}…</p>`;
+      try {
+        const [detail, equity, trades, runs] = await Promise.all([
+          fetch(`/api/runs/${encodeURIComponent(runId)}`).then(r => r.ok ? r.json() : Promise.reject(r.statusText)),
+          fetch(`/api/runs/${encodeURIComponent(runId)}/equity?max_points=1200`).then(r => r.json()),
+          fetch(`/api/runs/${encodeURIComponent(runId)}/trades`).then(r => r.json()),
+          fetch('/api/runs').then(r => r.json()),
+        ]);
+        renderRun(detail, equity, trades, runs);
+        box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (err) {
+        box.innerHTML = `<p class="neg">Could not load run ${esc(runId)}: ${esc(err)}</p>`;
+      }
+    }
+
+    function renderRun(detail, equity, trades, runs) {
+      const run = detail.run, m = detail.metrics;
+      const pts = equity.points;
+      const indexBySeq = new Map(pts.map((p, i) => [p.seq, i]));
+      const filled = trades.filter(t => t.status === 'FILLED');
+      const markers = filled.filter(t => indexBySeq.has(t.seq)).map(t => ({
+        i: indexBySeq.get(t.seq), type: t.side,
+        title: `${t.side === 'BUY' ? 'Buy' : 'Sell'} ${t.quantity} at ${inr(t.fill_price)} (bar ${t.seq}, ${istTime(t.bar_time)})` +
+               (t.realized_pnl !== null && t.side === 'SELL' ? `, realized ${inr(t.realized_pnl, {signed: true})}` : ''),
+      }));
+      const others = runs.filter(r => r.run_id !== run.run_id);
+      const box = document.getElementById('runDetail');
+      box.innerHTML = `
+        <div class="panel-header">
+          <div>
+            <div class="panel-title">${esc(run.run_id)}</div>
+            <p class="muted" style="font-size:0.85rem; margin-top:0.2rem;">
+              ${esc(run.strategy_id)} (${esc(run.strategy_type)}) on ${esc(run.dataset_name)} (${esc(run.symbol)}),
+              ${esc(paramText(run.parameters)) || 'default parameters'}, ${inr(run.initial_capital)} capital, ${run.quantity_per_trade} shares per trade.
+              ${istTime(m.period_start)} to ${istTime(m.period_end)} IST, ${m.bars.toLocaleString('en-IN')} bars.
+            </p>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" onclick="runReplayCheck('${esc(run.run_id)}')">Replay check</button>
+            <button class="btn btn-secondary btn-sm" onclick="runConsistencyCheck('${esc(run.run_id)}')">Consistency check</button>
+            ${others.length ? `<select id="cmpRun" style="width:auto; padding:0.2rem 0.4rem; font-size:0.8rem;">${others.map(r => `<option>${esc(r.run_id)}</option>`).join('')}</select>
+            <button class="btn btn-secondary btn-sm" onclick="compareWith('${esc(run.run_id)}')">Compare</button>` : ''}
+          </div>
+        </div>
+        <div id="runCheckResult"></div>
+
+        <div class="metrics-grid">
+          <div class="metric-card"><div class="metric-title">Total return</div><div class="metric-value">${pct(m.total_return_pct)}</div><div class="metric-sub">Final equity ${inr(m.final_equity)}</div></div>
+          <div class="metric-card"><div class="metric-title">Buy and hold</div><div class="metric-value">${pct(m.buy_and_hold_return_pct)}</div><div class="metric-sub">Same period, same symbol</div></div>
+          <div class="metric-card"><div class="metric-title">Max drawdown</div><div class="metric-value">${pct(m.max_drawdown_pct)}</div><div class="metric-sub">From the running peak</div></div>
+          <div class="metric-card"><div class="metric-title">Sharpe ratio</div><div class="metric-value">${m.sharpe_ratio ?? 'n/a'}</div><div class="metric-sub">Daily returns, ×√252</div></div>
+          <div class="metric-card"><div class="metric-title">Fills</div><div class="metric-value">${m.fills}</div><div class="metric-sub">${m.buys} buys, ${m.sells} sells, ${m.orders_rejected} rejected</div></div>
+          <div class="metric-card"><div class="metric-title">Win rate</div><div class="metric-value">${pct(m.win_rate_pct, false)}</div><div class="metric-sub">Realized ${inr(m.realized_pnl, {signed: true})}, charges ${inr(m.charges)}</div></div>
+        </div>
+
+        <div class="chart-box">
+          <div class="chart-title">Price with buys and sells</div>
+          ${svgChart(pts, 'price', { color: '#2F5D8A', markers, label: 'Price', fmt: v => '₹' + v.toFixed(0) })}
+          <div class="chart-caption"><span>${istTime(pts[0]?.time)}</span><span>Hover a marker for the trade</span><span>${istTime(pts[pts.length - 1]?.time)}</span></div>
+        </div>
+        <div class="chart-box">
+          <div class="chart-title">Equity (cash + shares at the bar's price)</div>
+          ${svgChart(pts, 'equity', { color: '#1D6B57', baseline: parseFloat(run.initial_capital), label: 'Equity', fmt: v => '₹' + Math.round(v).toLocaleString('en-IN') })}
+          <div class="chart-caption"><span>Dashed line: starting capital</span><span>${equity.step > 1 ? `Every ${equity.step}th bar shown, plus every bar with an order` : 'Every bar shown'}</span></div>
+        </div>
+        <div class="chart-box">
+          <div class="chart-title">Drawdown</div>
+          ${svgChart(pts, 'drawdown_pct', { color: '#B3261E', area: true, height: 140, label: 'Drawdown', fmt: v => v.toFixed(1) + '%' })}
+        </div>
+
+        <h4 style="margin:1rem 0 0.5rem;">Orders (${trades.length})</h4>
+        <p class="muted" style="font-size:0.85rem; margin-bottom:0.5rem;">Every buy or sell signal becomes an order. Rejected orders show why. Trace follows a fill back to the decision and the market bar.</p>
+        <div style="max-height:520px; overflow-y:auto;">
+          <table>
+            <thead><tr><th>Bar</th><th>Time (IST)</th><th>Order</th><th>Status</th><th>Qty</th><th>Price</th><th>Charges</th><th>Realized</th><th>Indicators at the decision</th><th></th></tr></thead>
+            <tbody>
+              ${trades.map(t => `
+                <tr>
+                  <td>${t.seq}</td>
+                  <td style="white-space:nowrap;">${istTime(t.bar_time)}</td>
+                  <td>${signalBadge(t.side)}</td>
+                  <td>${t.status === 'FILLED' ? 'Filled' : `<span class="neg" title="${esc(t.reason)}">Rejected</span>`}</td>
+                  <td>${t.quantity}</td>
+                  <td>${t.status === 'FILLED' ? inr(t.fill_price) : inr(t.signal_price)}</td>
+                  <td>${t.charges !== null ? inr(t.charges) : ''}</td>
+                  <td>${t.realized_pnl !== null && t.side === 'SELL' ? `<span class="${parseFloat(t.realized_pnl) >= 0 ? 'pos' : 'neg'}">${inr(t.realized_pnl, {signed: true})}</span>` : ''}</td>
+                  <td class="muted" style="font-size:0.8rem;">${t.status === 'FILLED' ? esc(Object.entries(t.indicators || {}).map(([k, v]) => `${k} ${v}`).join(', ')) : esc((t.reason || '').split(':').slice(0, 2).join(':'))}</td>
+                  <td>${t.trace_entry_id ? `<button class="btn btn-secondary btn-sm" onclick="traceFromRun('${esc(t.trace_entry_id)}')">Trace</button>` : ''}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function traceFromRun(entryId) {
+      switchTab('ledger');
+      traceEntry(entryId);
+    }
+
+    async function runReplayCheck(runId) {
+      const out = document.getElementById('runCheckResult');
+      out.innerHTML = '<p class="muted">Re-evaluating every decision…</p>';
+      const r = await fetch(`/api/runs/${encodeURIComponent(runId)}/replay`).then(x => x.json());
+      out.innerHTML = r.ok
+        ? `<p class="pos" style="margin-bottom:0.75rem;">Replay: all ${r.decisions_checked.toLocaleString('en-IN')} decisions match (same ticks and parameters give the same signals and indicator values).${r.strategy_code_changed_since_run ? ' <span class="neg">Note: the strategy code has changed since this run.</span>' : ''}</p>`
+        : `<p class="neg" style="margin-bottom:0.75rem;">Replay found ${r.mismatches.length} mismatch(es); first at bar ${r.mismatches[0]?.seq} in ${esc(r.mismatches[0]?.field)}.${r.strategy_code_changed_since_run ? ' The strategy code has changed since this run.' : ''}</p>`;
+    }
+
+    async function runConsistencyCheck(runId) {
+      const out = document.getElementById('runCheckResult');
+      out.innerHTML = '<p class="muted">Checking decisions against orders and fills…</p>';
+      const r = await fetch(`/api/reconcile?run_id=${encodeURIComponent(runId)}`).then(x => x.json());
+      const errors = r.orphan_orders_count + r.orphan_fills_count;
+      out.innerHTML = `<p class="${errors ? 'neg' : 'pos'}" style="margin-bottom:0.75rem;">Consistency: ${errors ? `${errors} order(s) or fill(s) without a decision` : 'every order and fill links to a logged decision'}
+        (${r.total_decisions_checked.toLocaleString('en-IN')} decisions, ${r.total_orders_in_ledger} orders, ${r.total_fills_in_ledger} fills).</p>`;
+    }
+
+    function compareWith(runId) {
+      const other = document.getElementById('cmpRun').value;
+      document.getElementById('diffRun1').value = runId;
+      document.getElementById('diffRun2').value = other;
+      switchTab('simulations');
+      switchSimSubTab('diff');
+      executeDiff();
+    }
+
     // Initial load; ?tab=<name> (and ?sub=<name> for Simulations) opens a tab directly
     loadOverview();
     loadWallet();
@@ -1603,6 +1906,7 @@ class MomentumStrategy(BaseStrategy):
       const q = new URLSearchParams(location.search);
       if (q.get('tab')) switchTab(q.get('tab'));
       if (q.get('sub')) switchSimSubTab(q.get('sub'));
+      if (q.get('run')) { switchTab('backtests'); openRun(q.get('run')); }
       // ?run1=...&run2=... pre-fills Compare runs and runs the comparison
       if (q.get('run1') && q.get('run2')) {
         document.getElementById('diffRun1').value = q.get('run1');

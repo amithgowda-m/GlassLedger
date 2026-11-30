@@ -294,13 +294,13 @@ def _parse_params(items: list[str]) -> dict:
     return out
 
 
-def _pct(value) -> str:
+def _pct(value, signed: bool = True) -> str:
     from decimal import Decimal
 
     if value is None:
         return "n/a"
     d = Decimal(str(value)).quantize(Decimal("0.01"))
-    return f"{'+' if d > 0 else ''}{d}%"
+    return f"{'+' if signed and d > 0 else ''}{d}%"
 
 
 @app.command("run")
@@ -354,7 +354,7 @@ def run(
     table.add_row("Total return", _pct(m["total_return_pct"]))
     table.add_row("Buy and hold", _pct(m["buy_and_hold_return_pct"]))
     table.add_row("Max drawdown", _pct(m["max_drawdown_pct"]))
-    table.add_row("Win rate", _pct(m["win_rate_pct"]))
+    table.add_row("Win rate", _pct(m["win_rate_pct"], signed=False))
     table.add_row("Cash balance", inr(summary["wallet_balance"]))
     table.add_row("Total debits", inr(summary["total_debit"]))
     table.add_row("Total credits", inr(summary["total_credit"]))
@@ -385,7 +385,7 @@ def runs() -> None:
         table.add_row(d["run_id"], d["strategy_id"], params, d["dataset_name"], d["status"].lower(),
                       _pct(m.get("total_return_pct")), _pct(m.get("buy_and_hold_return_pct")),
                       _pct(m.get("max_drawdown_pct")), str(m.get("sharpe_ratio") if m.get("sharpe_ratio") is not None else "n/a"),
-                      f"{m.get('fills', 0):,}", _pct(m.get("win_rate_pct")))
+                      f"{m.get('fills', 0):,}", _pct(m.get("win_rate_pct"), signed=False))
     console.print(table)
 
 
@@ -421,11 +421,11 @@ def report(
     head.add_row("Max drawdown", _pct(m["max_drawdown_pct"]))
     head.add_row("Sharpe (daily, annualized)", str(m["sharpe_ratio"]) if m["sharpe_ratio"] is not None else "n/a")
     head.add_row("Fills (buys / sells) / rejected", f"{m['fills']} ({m['buys']} / {m['sells']}) / {m['orders_rejected']}")
-    head.add_row("Win rate", _pct(m["win_rate_pct"]))
+    head.add_row("Win rate", _pct(m["win_rate_pct"], signed=False))
     head.add_row("Realized P&L (before charges)", inr(m["realized_pnl"]))
     head.add_row("Charges", inr(m["charges"]))
     head.add_row("Unrealized P&L", inr(m["unrealized_pnl"]))
-    head.add_row("Time in the market", _pct(m["exposure_pct"]))
+    head.add_row("Time in the market", _pct(m["exposure_pct"], signed=False))
     console.print(head)
 
     shown = rows if trades == 0 else rows[:trades]
