@@ -167,6 +167,7 @@ class Runner:
                 for seq, tick in Sequencer.stream_ticks(ticks, drop_seq=drop_seq):
                     # 1. Pure strategy evaluation
                     state, signal, snapshot = strategy.evaluate(state, tick, run_parameters)
+                    signal = signal or Signal.HOLD  # a strategy may return None for "do nothing"
                     counts["ticks_evaluated"] += 1
 
                     decision_id = f"dec_{run_id}_{seq:06d}"

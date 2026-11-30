@@ -14,10 +14,9 @@ class BaseStrategy(ABC):
     """
 
     @property
-    @abstractmethod
     def strategy_type(self) -> str:
-        """Returns the strategy type identifier."""
-        pass
+        """Strategy type identifier; defaults to the class name (built-ins override it)."""
+        return type(self).__name__
 
     @abstractmethod
     def evaluate(

@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -617,33 +618,64 @@ def validate_custom_strategy(req: ValidateStrategyRequest) -> dict[str, Any]:
     }
 
 
+RESERVED_STRATEGY_IDS = {"rsi_v1", "ma_v1"}
+STRATEGY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
+
+
 @app.post("/api/strategy/submit")
 def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
     """
-    Submits a validated user strategy and registers it into MongoDB strategies collection.
+    Checks a user-written strategy and saves it in MongoDB custom_strategies. Registered strategies
+    can then be backtested like the built-ins (see /api/run and `glassledger run --strategy <id>`).
     """
+    if not STRATEGY_ID_PATTERN.match(req.strategy_id):
+        raise HTTPException(status_code=400, detail="Strategy id must be 2-40 characters: lowercase letters, digits and underscores, starting with a letter.")
+    if req.strategy_id in RESERVED_STRATEGY_IDS or mongo.get_strategy(req.strategy_id):
+        raise HTTPException(status_code=400, detail=f"'{req.strategy_id}' is a built-in strategy id; choose another.")
     val = validate_custom_strategy(ValidateStrategyRequest(code=req.code, class_name=req.class_name))
     if not val["valid"]:
-        raise HTTPException(status_code=400, detail=val["message"])
+        raise HTTPException(status_code=400, detail=f"{val['message']} {'; '.join(val['violations'])}")
 
-    doc = {
+    from glassledger.engine.runner import code_fingerprint
+
+    now = datetime.now(timezone.utc)
+    previous = mongo.get_custom_strategy(req.strategy_id)
+    mongo.save_custom_strategy({
         "strategy_id": req.strategy_id,
         "name": req.name,
         "class_name": req.class_name,
         "source_code": req.code,
-        "default_parameters": req.default_parameters,
-        "author": "User / Quant Team",
-        "status": "validated_ready",
-        "created_at": datetime.now(timezone.utc),
-    }
-    mongo.db.strategies.update_one({"strategy_id": req.strategy_id}, {"$set": doc}, upsert=True)
-
+        "parameters": dict(req.default_parameters),
+        "fingerprint": code_fingerprint(req.code),
+        "created_at": previous["created_at"] if previous else now,
+        "updated_at": now,
+    })
     return {
         "status": "REGISTERED",
         "strategy_id": req.strategy_id,
         "name": req.name,
-        "collections_updated": "mongodb:strategies",
+        "fingerprint": code_fingerprint(req.code),
+        "replaced_previous_version": previous is not None,
     }
+
+
+@app.get("/api/strategies")
+def list_strategies() -> list[dict[str, Any]]:
+    """Strategies that can be backtested: the built-ins and every registered custom strategy."""
+    from glassledger.engine.runner import DEFAULT_PARAMETERS
+
+    out = []
+    for sid, stype in (("rsi_v1", "RSI_THRESHOLD"), ("ma_v1", "MA_CROSSOVER")):
+        doc = mongo.get_strategy(sid)
+        params = (doc or {}).get("parameters") or DEFAULT_PARAMETERS[stype]
+        out.append({"strategy_id": sid, "kind": "built-in", "strategy_type": stype,
+                    "name": "RSI threshold" if stype == "RSI_THRESHOLD" else "Moving-average crossover",
+                    "parameters": params})
+    for doc in sorted(mongo.list_custom_strategies(), key=lambda d: d["strategy_id"]):
+        out.append({"strategy_id": doc["strategy_id"], "kind": "custom", "strategy_type": "CUSTOM",
+                    "name": doc.get("name") or doc["strategy_id"], "parameters": doc.get("parameters") or {},
+                    "class_name": doc.get("class_name"), "fingerprint": doc.get("fingerprint")})
+    return out
 
 
 @app.post("/api/test/crash-recovery")
