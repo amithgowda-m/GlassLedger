@@ -442,6 +442,7 @@ class MongoStorage:
         # 4. Backtest runs and user-written strategies (no validator: plain documents)
         db.backtest_runs.create_index([("run_id", ASCENDING)], unique=True)
         db.custom_strategies.create_index([("strategy_id", ASCENDING)], unique=True)
+        db.dataset_catalog.create_index([("dataset_name", ASCENDING)], unique=True)
 
     def save_ticks(self, ticks: list[Tick], dataset_name: str = "default") -> int:
         """
@@ -480,7 +481,50 @@ class MongoStorage:
         if not docs:
             return 0
         res = self.db.price_history.insert_many(docs)
+        self._update_catalog(dataset_name, docs)
         return len(res.inserted_ids)
+
+    # ------------------------------------------------------------------ dataset catalog
+    # One small document per dataset (bars, symbols, first/last bar, OHLC count), kept up to date by
+    # save_ticks, so listing datasets never scans millions of bars.
+
+    def _update_catalog(self, dataset_name: str, docs: list[dict[str, Any]]) -> None:
+        if self.is_sqlite_fallback:
+            return
+        self.db.dataset_catalog.update_one(
+            {"dataset_name": dataset_name},
+            {"$inc": {"ticks": len(docs), "ohlc_ticks": sum(1 for d in docs if "high" in d)},
+             "$min": {"first": min(d["ts"] for d in docs)},
+             "$max": {"last": max(d["ts"] for d in docs)},
+             "$addToSet": {"symbols": {"$each": sorted({d["symbol"] for d in docs})}}},
+            upsert=True,
+        )
+
+    def _catalog_entry_from_bars(self, dataset_name: str) -> dict[str, Any]:
+        rows = list(self.db.price_history.aggregate([
+            {"$match": {"dataset_name": dataset_name}},
+            {"$group": {"_id": None, "ticks": {"$sum": 1}, "symbols": {"$addToSet": "$symbol"},
+                        "first": {"$min": "$ts"}, "last": {"$max": "$ts"},
+                        "ohlc_ticks": {"$sum": {"$cond": [{"$ifNull": ["$high", False]}, 1, 0]}}}},
+        ]))
+        r = rows[0] if rows else {"ticks": 0, "symbols": [], "first": None, "last": None, "ohlc_ticks": 0}
+        entry = {"dataset_name": dataset_name, "ticks": r["ticks"], "ohlc_ticks": r["ohlc_ticks"],
+                 "symbols": sorted(r["symbols"]), "first": r["first"], "last": r["last"]}
+        self.db.dataset_catalog.replace_one({"dataset_name": dataset_name}, entry, upsert=True)
+        return entry
+
+    def get_dataset_catalog(self) -> list[dict[str, Any]]:
+        """Every tick dataset with bars, symbols, first/last bar and has_ohlc. Builds missing entries once."""
+        names = set(self.db.price_history.distinct("dataset_name"))
+        catalog = {d["dataset_name"]: d for d in self.db.dataset_catalog.find({}, {"_id": 0})}
+        out = []
+        for name in sorted(names):
+            entry = catalog.get(name) or self._catalog_entry_from_bars(name)
+            entry = dict(entry)
+            entry["symbols"] = sorted(entry.get("symbols") or [])
+            entry["has_ohlc"] = bool(entry["ticks"]) and entry.get("ohlc_ticks", 0) == entry["ticks"]
+            out.append(entry)
+        return out
 
     def save_tick(self, tick_doc: dict[str, Any]) -> None:
         """Save a single tick document (e.g. from live poll)."""

@@ -392,7 +392,11 @@ def list_datasets() -> list[dict[str, Any]]:
     """Tick datasets available for backtesting: name, number of ticks, symbols and time range."""
     coll = mongo.db.price_history
     rows: dict[str, dict[str, Any]] = {}
-    if hasattr(coll, "aggregate"):
+    if not mongo.is_sqlite_fallback:
+        for e in mongo.get_dataset_catalog():
+            rows[e["dataset_name"]] = {"ticks": e["ticks"], "symbols": e["symbols"], "first": e["first"],
+                                       "last": e["last"], "has_ohlc": e["has_ohlc"]}
+    elif hasattr(coll, "aggregate"):
         for r in coll.aggregate([{"$group": {"_id": "$dataset_name", "ticks": {"$sum": 1},
                                              "symbols": {"$addToSet": "$symbol"},
                                              "first": {"$min": "$ts"}, "last": {"$max": "$ts"},

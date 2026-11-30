@@ -457,7 +457,9 @@
         <div class="form-grid">
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Run ID (must be new)</label><input id="btRunId" /></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Strategy</label><select id="btStrategy" onchange="onStrategyChange()"></select></div>
-          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Dataset</label><select id="btDataset" onchange="onDatasetChange()"></select></div>
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Dataset</label>
+            <input id="btDatasetSearch" type="search" placeholder="Search symbol, e.g. TCS" oninput="filterDatasets()" style="margin-bottom:0.35rem;" />
+            <select id="btDataset" onchange="onDatasetChange()"></select></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">From (trading date)</label><input id="btFrom" type="date" /></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">To (trading date)</label><input id="btTo" type="date" /></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Starting capital (₹)</label><input id="btCapital" type="number" value="100000" min="1" /></div>
@@ -1682,11 +1684,10 @@ class MeanReversion(BaseStrategy):
           btStrategies = strats;
           document.getElementById('btStrategy').innerHTML = strats.map(s =>
             `<option value="${esc(s.strategy_id)}">${esc(s.strategy_id)} (${s.kind === 'custom' ? 'custom' : esc(s.name)})</option>`).join('');
-          document.getElementById('btDataset').innerHTML = datasets.map(d =>
-            `<option value="${esc(d.dataset_name)}">${esc(d.dataset_name)} (${esc(d.symbols.join(', '))}, ${d.ticks.toLocaleString('en-IN')} bars${d.has_ohlc ? ', OHLC' : ', close only'})</option>`).join('');
-          const preferred = datasets.find(d => d.dataset_name === 'reliance_2025_15m');
-          if (preferred) document.getElementById('btDataset').value = preferred.dataset_name;
           btDatasets = datasets;
+          renderDatasetOptions(datasets);
+          const preferred = datasets.find(d => d.dataset_name === 'reliance_15m') || datasets.find(d => d.dataset_name === 'reliance_2025_15m');
+          if (preferred) document.getElementById('btDataset').value = preferred.dataset_name;
           onDatasetChange();
           onStrategyChange();
           btLoaded = true;
@@ -1698,6 +1699,23 @@ class MeanReversion(BaseStrategy):
     }
 
     let btDatasets = [];
+    function datasetLabel(d) {
+      return `${d.dataset_name} (${d.symbols.join(', ')}, ${d.first_date || '?'} to ${d.last_date || '?'}, ${d.ticks.toLocaleString('en-IN')} bars${d.has_ohlc ? ', OHLC' : ', close only'})`;
+    }
+    function renderDatasetOptions(list) {
+      const sel = document.getElementById('btDataset');
+      const current = sel.value;
+      sel.innerHTML = list.map(d => `<option value="${esc(d.dataset_name)}">${esc(datasetLabel(d))}</option>`).join('')
+        || '<option value="">No dataset matches</option>';
+      if (list.some(d => d.dataset_name === current)) sel.value = current;
+    }
+    function filterDatasets() {
+      // Matches the dataset name or symbol; "m&m" also finds m_and_m_15m.
+      const q = document.getElementById('btDatasetSearch').value.trim().toLowerCase().replace(/&/g, '_and_');
+      const list = q ? btDatasets.filter(d => d.dataset_name.includes(q) || d.symbols.some(s => s.toLowerCase().replace(/&/g, '_and_').includes(q))) : btDatasets;
+      renderDatasetOptions(list);
+      onDatasetChange();
+    }
     function onDatasetChange() {
       // Pre-fill the period with what the chosen dataset covers; narrow it to backtest a sub-period.
       const d = btDatasets.find(x => x.dataset_name === document.getElementById('btDataset').value);

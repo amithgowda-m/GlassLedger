@@ -64,3 +64,18 @@ Requires the optional `data` extra: `pip install -e ".[data]"` (DuckDB).
 - **15m coverage:** only some symbols come with 15m files; RELIANCE does not, so its 15m bars always come from 1m.
 - **Volume:** the quality report flags daily volume ≠ sum of 1m volume on many days (for RELIANCE, 462 days above 1%). The converter uses 1m volume.
 - **Universe:** if your universe list is today's index membership applied to the past, results carry survivorship bias.
+
+## Loading every symbol
+
+```powershell
+python scripts/load_all_candles.py --dry-run     # list the datasets it would create
+python scripts/load_all_candles.py               # load all symbols (resumable)
+python scripts/load_all_candles.py TCS INFY      # only some symbols
+```
+
+- Each symbol becomes one **15-minute OHLC dataset** covering all its dates, e.g. `tcs_15m`. Choose the period per backtest with **From/To**.
+- A symbol whose history contains a split or bonus (from the latest quality report) is cut at every ex-date, and each piece becomes its own dataset, e.g. `abc_15m_2022-01-03_2023-01-31`. Raw prices jump at an ex-date, so a dataset never spans one. Actions on already-adjusted histories also cause a cut, which is harmless.
+- Symbol names are made safe: `M&M` becomes `m_and_m_15m`, `BAJAJ-AUTO` becomes `bajaj_auto_15m`.
+- Re-running skips datasets that are already loaded. The loader stops before the disk holding MongoDB's data falls below `--min-free-gb` (default 5 GB).
+- Each symbol is added to the `stocks` table (insert-only) so its orders can settle.
+- The dataset list reads a small `dataset_catalog` collection, which `save_ticks` keeps up to date, so it stays fast with millions of bars.
