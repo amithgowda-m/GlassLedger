@@ -159,50 +159,45 @@ class CrossStoreReconciler:
 
     def render_reconciliation(self, report: dict[str, Any], console: Optional[Console] = None) -> None:
         console = console or Console()
-        if report.get("is_consistent"):
-            console.print(
-                Panel(
-                    f"[bold green]✔ CROSS-STORE RECONCILIATION PASSED (FR-12)[/bold green]\n\n"
-                    f"Decisions Checked: [cyan]{report['total_decisions_checked']}[/cyan]\n"
-                    f"Orders Verified:   [cyan]{report['total_orders_in_ledger']}[/cyan]\n"
-                    f"Fills Verified:    [cyan]{report['total_fills_in_ledger']}[/cyan]\n"
-                    f"Consistent Chains: [bold green]{report['consistent_chains_count']}[/bold green]\n"
-                    f"Zero orphan orders or unrecorded fills detected.",
-                    title="FR-12 Cross-Store Consistency Auditor",
-                    border_style="green",
-                )
-            )
-            return
+        errors = report["orphan_orders_count"] + report["orphan_fills_count"]
+        harmless = report["orphan_decisions_count"]
+        if errors:
+            headline, colour = "[bold red]Errors found: orders or fills without a logged decision[/bold red]", "red"
+        elif harmless:
+            headline, colour = "[bold green]No errors. The databases are consistent apart from harmless orphan decisions.[/bold green]", "green"
+        else:
+            headline, colour = "[bold green]The databases are consistent.[/bold green]", "green"
 
         console.print(
             Panel(
-                f"[bold red]⚠ RECONCILIATION ANOMALIES DETECTED (FR-12)[/bold red]\n\n"
-                f"Decisions Checked: [cyan]{report['total_decisions_checked']}[/cyan]\n"
-                f"Orphan Decisions (Harmless): [yellow]{report['orphan_decisions_count']}[/yellow]\n"
-                f"Orphan Orders (Critical):    [red]{report['orphan_orders_count']}[/red]\n"
-                f"Orphan Fills (Critical):     [red]{report['orphan_fills_count']}[/red]",
-                title="FR-12 Cross-Store Consistency Auditor",
-                border_style="yellow" if report['orphan_orders_count'] == 0 else "red",
+                f"{headline}\n\n"
+                f"Decisions checked:            {report['total_decisions_checked']:,}\n"
+                f"Orders:                       {report['total_orders_in_ledger']:,}\n"
+                f"Fills:                        {report['total_fills_in_ledger']:,}\n"
+                f"Orders linked to a decision:  {report['consistent_chains_count']:,}\n"
+                f"Orphan orders / fills:        {report['orphan_orders_count']:,} / {report['orphan_fills_count']:,}\n"
+                f"Decisions without an order:   {harmless:,} (harmless: the trade never settled)",
+                title="Consistency check",
+                border_style=colour,
             )
         )
 
-        if report.get("orphan_decisions"):
-            table = Table(title="Orphan Decisions (Logged in MongoDB, Aborted in PostgreSQL)", border_style="yellow")
-            table.add_column("Decision ID", style="cyan")
-            table.add_column("Claimed Order ID", style="magenta")
-            table.add_column("Signal", style="yellow")
-            table.add_column("Classification", style="green")
-            for d in report["orphan_decisions"]:
-                table.add_row(d["decision_id"], d["order_id"], d["signal"], d["status"])
+        if report.get("orphan_orders") or report.get("orphan_fills"):
+            table = Table(title="Orders and fills without a logged decision", border_style="red")
+            table.add_column("Record")
+            table.add_column("ID")
+            table.add_column("Missing decision")
+            for o in report.get("orphan_orders", []):
+                table.add_row("Order", o["order_id"], o["decision_ref"])
+            for f in report.get("orphan_fills", []):
+                table.add_row("Fill", f["fill_id"], f["decision_ref"])
             console.print(table)
 
-        if report.get("orphan_orders") or report.get("orphan_fills"):
-            table = Table(title="Orphan Ledger Records (Missing Decision in MongoDB)", border_style="red")
-            table.add_column("Type", style="bold red")
-            table.add_column("ID", style="red")
-            table.add_column("Missing Decision Ref", style="cyan")
-            for o in report.get("orphan_orders", []):
-                table.add_row("ORDER", o["order_id"], o["decision_ref"])
-            for f in report.get("orphan_fills", []):
-                table.add_row("FILL", f["fill_id"], f["decision_ref"])
+        if report.get("orphan_decisions"):
+            table = Table(title="Decisions without an order (harmless)")
+            table.add_column("Decision")
+            table.add_column("Planned order")
+            table.add_column("Signal")
+            for d in report["orphan_decisions"]:
+                table.add_row(d["decision_id"], d["order_id"], str(d["signal"]))
             console.print(table)

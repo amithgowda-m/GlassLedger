@@ -132,26 +132,24 @@ class Tracer:
     def render_tree(self, trace_result: dict[str, Any], console: Optional[Console] = None) -> None:
         console = console or Console()
         if "error" in trace_result:
-            console.print(f"[bold red]Trace Error:[/bold red] {trace_result['error']}")
+            console.print(f"[bold red]Trace failed:[/bold red] {trace_result['error']}")
             return
 
         j = trace_result["journal"]
+        root = Tree(f"[bold]Trace of journal entry[/bold] [dim]{j['entry_id']}[/dim]")
+        j_node = root.add(
+            f"[bold]Journal entry[/bold]  {j['account']}  debit ₹{j['debit']}  credit ₹{j['credit']}"
+        )
+        j_node.add(f"[dim]Posted {j['created_at']}[/dim]")
+
         if "capital_event" in trace_result:
             ce = trace_result["capital_event"]
-            root = Tree(
-                f"[bold green]📦 GlassLedger Capital Provenance[/bold green] [dim]({j['entry_id']})[/dim]"
-            )
-            j_node = root.add(
-                f"[bold yellow]💰 Journal Entry:[/bold yellow] [cyan]{j['account']}[/cyan] "
-                f"(Debit: [bold green]₹{j['debit']}[/bold green], Credit: [bold red]₹{j['credit']}[/bold red])"
-            )
-            j_node.add(f"[dim]Timestamp: {j['created_at']}[/dim]")
             c_node = root.add(
-                f"[bold blue]🏦 Capital Event:[/bold blue] [cyan]{ce['event_id']}[/cyan] "
-                f"({ce['event_type']} of ₹{ce['amount']} for investor {ce['investor_id']})"
+                f"[bold]Capital event[/bold]  {ce['event_id']}  {ce['event_type']} of ₹{ce['amount']} "
+                f"for investor {ce['investor_id']}"
             )
-            c_node.add("[dim]Owner capital movement; no market decision or tick is involved.[/dim]")
-            console.print(Panel(root, title="[bold]Capital Audit Trail (FR-8)[/bold]", border_style="green"))
+            c_node.add("[dim]Owner capital; no strategy decision or market tick is involved.[/dim]")
+            console.print(Panel(root, title="Trace", border_style="green"))
             return
 
         f = trace_result["fill"]
@@ -160,46 +158,18 @@ class Tracer:
         tick = p.get("trigger_tick", {})
         indicators = p.get("indicator_state", {})
 
-        root = Tree(
-            f"[bold green]📦 GlassLedger Trade Provenance Lineage[/bold green] [dim]({j['entry_id']})[/dim]"
+        f_node = root.add(f"[bold]Fill[/bold]  {f['fill_id']}  {f['quantity']} shares at ₹{f['price']}, charges ₹{f['fee']}")
+        f_node.add(f"[dim]Settled {f['executed_at']}[/dim]")
+        o_node = root.add(f"[bold]Order[/bold]  {o['order_id']}  {o['side']} {f['quantity']} {o['symbol']} at ₹{o['price']}")
+        o_node.add(f"[dim]Decision {o['decision_ref']}[/dim]")
+        d_node = root.add(
+            f"[bold]Decision[/bold]  {p.get('decision_id', 'not found')}  signal {p.get('signal', 'n/a')}, "
+            f"sequence {p.get('evaluation_seq', 'n/a')}"
         )
-
-        # 1. Financial Movement
-        j_node = root.add(
-            f"[bold yellow]💰 Journal Entry:[/bold yellow] [cyan]{j['account']}[/cyan] "
-            f"(Debit: [bold green]₹{j['debit']}[/bold green], Credit: [bold red]₹{j['credit']}[/bold red])"
+        if indicators:
+            d_node.add("[dim]" + ", ".join(f"{k} {v}" for k, v in indicators.items()) + "[/dim]")
+        root.add(
+            f"[bold]Market tick[/bold]  {tick.get('event_id', 'not found')}  {tick.get('symbol', '')} "
+            f"at ₹{tick.get('price', 'n/a')}, volume {tick.get('volume', 'n/a')}, {tick.get('timestamp', '')}"
         )
-        j_node.add(f"[dim]Timestamp: {j['created_at']}[/dim]")
-
-        # 2. Execution Fill
-        f_node = root.add(
-            f"[bold blue]⚡ Execution Fill:[/bold blue] [cyan]{f['fill_id']}[/cyan] "
-            f"({f['quantity']} shares @ [bold green]₹{f['price']}[/bold green], Fee: ₹{f['fee']})"
-        )
-        f_node.add(f"[dim]Settled at: {f['executed_at']}[/dim]")
-
-        # 3. Order Intent
-        o_node = root.add(
-            f"[bold magenta]📋 Order Intent:[/bold magenta] [cyan]{o['order_id']}[/cyan] "
-            f"([bold]{o['side']}[/bold] {f['quantity']} {o['symbol']} @ ₹{o['price']})"
-        )
-        o_node.add(f"[dim]Linked Decision Ref: {o['decision_ref']}[/dim]")
-
-        # 4. Strategy VM Decision
-        p_node = root.add(
-            f"[bold red]🧠 Strategy VM Decision:[/bold red] [cyan]{p.get('decision_id', 'N/A')}[/cyan] "
-            f"(Signal: [bold yellow]{p.get('signal', 'N/A')}[/bold yellow], Seq: #{p.get('evaluation_seq', 'N/A')})"
-        )
-        
-        # Indicator details
-        ind_str = ", ".join(f"{k}: [bold cyan]{v}[/bold cyan]" for k, v in indicators.items())
-        p_node.add(f"📊 State Snapshot: {ind_str}")
-
-        # 5. Raw Market Tick
-        t_node = root.add(
-            f"[bold white]⏱️ Originating Market Tick:[/bold white] [cyan]{tick.get('event_id', 'N/A')}[/cyan] "
-            f"({tick.get('symbol', 'N/A')} @ [bold green]₹{tick.get('price', 'N/A')}[/bold green], "
-            f"Vol: {tick.get('volume', 'N/A')}, Ts: {tick.get('timestamp', 'N/A')})"
-        )
-
-        console.print(Panel(root, title="[bold]Trade Audit Trail (FR-8)[/bold]", border_style="green"))
+        console.print(Panel(root, title="Trace", border_style="green"))

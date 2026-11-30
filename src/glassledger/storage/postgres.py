@@ -441,6 +441,24 @@ class PostgresStorage:
             with _Cursor(conn) as c:
                 self._seed_stocks(c)
 
+    LEDGER_TABLES = ("journal_entries", "fills", "orders", "holdings", "capital_events", "investors")
+
+    def reset_ledger(self) -> None:
+        """
+        Development reset: deletes all investors, positions, orders, fills, capital events and journal
+        lines, then re-seeds investor 1 with the standard journaled opening capital. Reference tables
+        (stocks, ledger_accounts) and the migration history are kept.
+        """
+        with self.get_connection_context() as conn:
+            with self.transaction(conn), _Cursor(conn) as c:
+                if c.sqlite:
+                    for table in self.LEDGER_TABLES:  # children before parents
+                        c.run(f"DELETE FROM {table}")
+                    c.run("DELETE FROM sqlite_sequence WHERE name = 'investors'")
+                else:
+                    c.run(f"TRUNCATE {', '.join(self.LEDGER_TABLES)} RESTART IDENTITY")
+        self.seed_reference_data()
+
     def create_investor(
         self, name: str, email: str, opening_balance: Decimal, investor_id: Optional[int] = None
     ) -> int:

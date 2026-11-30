@@ -19,6 +19,25 @@ from glassledger.storage.mongo import MongoStorage
 from glassledger.storage.postgres import PostgresStorage
 
 
+DEFAULT_PARAMETERS = {
+    "RSI_THRESHOLD": {"period": 14, "oversold": "30.0000", "overbought": "70.0000"},
+    "MA_CROSSOVER": {"fast_period": 10, "slow_period": 30},
+}
+
+
+def resolve_strategy(mongo: MongoStorage, strategy_id: str) -> tuple[str, dict[str, Any]]:
+    """
+    Strategy type and parameters for a strategy id: from the strategies collection if registered,
+    otherwise a default chosen by name ("rsi" in the id means RSI, anything else MA crossover).
+    Used by both the runner and replay, so a replay evaluates exactly what the run evaluated.
+    """
+    doc = mongo.get_strategy(strategy_id)
+    if doc:
+        return doc["strategy_type"], doc.get("parameters", {})
+    strategy_type = "RSI_THRESHOLD" if "rsi" in strategy_id.lower() else "MA_CROSSOVER"
+    return strategy_type, dict(DEFAULT_PARAMETERS[strategy_type])
+
+
 class Runner:
     def __init__(
         self,
@@ -44,14 +63,7 @@ class Runner:
         Enforces FR-12 Write Ordering: Mongo decision envelope logged FIRST,
         followed by PostgreSQL atomic order reservation and settlement.
         """
-        # Fetch strategy configuration from Mongo or register default
-        strat_doc = self.mongo.get_strategy(strategy_id)
-        if not strat_doc:
-            strategy_type = "RSI_THRESHOLD" if "rsi" in strategy_id.lower() else "MA_CROSSOVER"
-            parameters = {"period": 14, "oversold": "30.0000", "overbought": "70.0000"} if strategy_type == "RSI_THRESHOLD" else {"fast_period": 10, "slow_period": 30}
-        else:
-            strategy_type = strat_doc["strategy_type"]
-            parameters = strat_doc.get("parameters", {})
+        strategy_type, parameters = resolve_strategy(self.mongo, strategy_id)
 
         strategy = get_strategy(strategy_type)
         ticks = self.mongo.get_ticks(dataset_name)
@@ -87,7 +99,7 @@ class Runner:
             TaskProgressColumn(),
             disable=not show_progress,
         ) as progress:
-            task = progress.add_task(f"[cyan]Executing {strategy_id} on {dataset_name}...", total=len(ticks))
+            task = progress.add_task(f"Running {strategy_id} on {dataset_name}", total=len(ticks))
 
             for seq, tick in tick_stream:
                 # 1. Pure VM evaluation
@@ -163,6 +175,14 @@ class Runner:
                             orders_rejected += 1
 
                 progress.update(task, advance=1)
+
+        # Mark each traded symbol at the close of its last replayed tick, so holdings are
+        # valued at the latest bar rather than at the last order price.
+        last_price: dict[str, Decimal] = {}
+        for t in ticks:
+            last_price[t.symbol] = t.price
+        for symbol, price in last_price.items():
+            self.pg.update_stock_price(symbol, price)
 
         investor = self.pg.get_investor_account(1)
         holdings = self.pg.get_holdings(1)

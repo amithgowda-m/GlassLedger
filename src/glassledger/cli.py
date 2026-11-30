@@ -37,6 +37,73 @@ db_app = typer.Typer(help="Database schema migrations and initialization")
 dataset_app = typer.Typer(help="Dataset management and tick ingestion")
 app.add_typer(db_app, name="db")
 app.add_typer(dataset_app, name="dataset")
+
+
+def inr(value) -> str:
+    """₹ with Indian digit grouping, two decimals and a leading minus sign."""
+    from decimal import Decimal
+
+    d = Decimal(str(value)).quantize(Decimal("0.01"))
+    body = f"{abs(d):,.2f}"
+    whole, frac = body.split(".")
+    digits = whole.replace(",", "")
+    if len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        whole = ",".join(groups + [tail])
+    return ("−₹" if d < 0 else "₹") + f"{whole}.{frac}"
+
+
+@app.command("portfolio")
+def portfolio(investor_id: int = typer.Option(1, "--investor", help="Investor ID")) -> None:
+    """Shows cash, holdings, realized and unrealized P&L, and whether debits equal credits."""
+    from decimal import Decimal
+
+    pg = PostgresStorage()
+    inv = pg.get_investor_account(investor_id)
+    if not inv:
+        console.print(f"[bold red]Investor {investor_id} not found.[/bold red]")
+        raise typer.Exit(1)
+    holdings = pg.get_holdings(investor_id)
+    pnl = pg.get_pnl_summary(investor_id)
+    journal = pg.get_journal_summary()
+    holdings_value = sum((Decimal(str(h["current_valuation"] or 0)) for h in holdings), Decimal("0"))
+    cash = Decimal(str(inv["wallet_balance"]))
+
+    table = Table(title=f"Portfolio of investor {investor_id}")
+    table.add_column("")
+    table.add_column("", justify="right")
+    table.add_row("Cash", inr(cash))
+    table.add_row("Reserved cash", inr(inv["reserved_cash"]))
+    table.add_row("Holdings at last price", inr(holdings_value))
+    table.add_row("Net assets", inr(cash + holdings_value))
+    table.add_row("Realized P&L (before charges)", inr(pnl["realized_pnl"]))
+    table.add_row("Unrealized P&L", inr(pnl["unrealized_pnl"]))
+    table.add_row("Total debits", inr(journal["total_debit"]))
+    table.add_row("Total credits", inr(journal["total_credit"]))
+    console.print(table)
+
+    if holdings:
+        h_table = Table(title="Holdings")
+        for col in ("Symbol", "Shares", "Avg. cost", "Last price", "Unrealized P&L"):
+            h_table.add_column(col, justify="left" if col == "Symbol" else "right")
+        for h in holdings:
+            if int(h["quantity"]) == 0:
+                continue
+            h_table.add_row(h["symbol"], f"{int(h['quantity']):,}", inr(h["avg_buy_price"]),
+                            inr(h["current_price"]), inr(h["unrealized_pnl"] or 0))
+        console.print(h_table)
+
+    if journal["total_debit"] == journal["total_credit"]:
+        console.print("[green]Debits equal credits.[/green]")
+    else:
+        console.print("[bold red]Debits and credits differ.[/bold red]")
+        raise typer.Exit(1)
 stocks_app = typer.Typer(help="Reference data for traded symbols")
 app.add_typer(stocks_app, name="stocks")
 
@@ -55,7 +122,7 @@ def stocks_add(
     pg = PostgresStorage()
     inserted = pg.register_stock(symbol.upper(), company, exchange.upper(), sector, Decimal(price))
     if inserted:
-        console.print(f"[green][OK][/green] Added {symbol.upper()} ({company}, {exchange.upper()}).")
+        console.print(f"Added {symbol.upper()} ({company}, {exchange.upper()}).")
     else:
         console.print(f"[yellow]{symbol.upper()} already exists in stocks; left unchanged.[/yellow]")
 
@@ -63,9 +130,36 @@ console = Console(legacy_windows=False)
 
 
 
+@db_app.command("reset")
+def db_reset(
+    yes: bool = typer.Option(False, "--yes", help="Confirm: delete all ledger data and decision logs"),
+) -> None:
+    """Resets the development ledger to a clean seed. Market-data datasets and strategy configs are kept."""
+    if not yes:
+        console.print(
+            "[bold red]Refusing to reset without confirmation.[/bold red] This deletes every investor, order, "
+            "fill and journal line, and the decision log. Run again with --yes."
+        )
+        raise typer.Exit(2)
+    pg = PostgresStorage()
+    pg.run_migrations()
+    pg.reset_ledger()
+    mongo = MongoStorage()
+    removed = mongo.db.strategy_execution_log.delete_many({}).deleted_count
+    inv = pg.get_investor_account(1)
+    console.print(
+        Panel(
+            f"Ledger reset. Investor 1 starts with {inr(inv['wallet_balance'])} (journaled as opening capital).\n"
+            f"Removed {removed:,} decision records. Market-data datasets and strategy configs were kept.",
+            title="Reset",
+            border_style="green",
+        )
+    )
+
+
 @db_app.command("migrate")
 def db_migrate() -> None:
-    """Applies PostgreSQL DDL schema and MongoDB time-series & validator collections."""
+    """Applies PostgreSQL migrations, seeds reference data and sets up MongoDB collections."""
     console.print("[cyan]Applying GlassLedger database migrations...[/cyan]")
     
     # 1. PostgreSQL migrations
@@ -79,7 +173,7 @@ def db_migrate() -> None:
         applied = pg.run_migrations(str(pg_migration_path))
         pg.seed_reference_data()
         mode_str = " [bold yellow](NON-AUTHORITATIVE SQLite fallback: float storage, no row locks)[/bold yellow]" if pg.is_sqlite_fallback else ""
-        console.print(f"[green][OK] PostgreSQL:{mode_str}[/green] Migrations applied: {', '.join(applied) or 'none pending'}; reference seeds applied.")
+        console.print(f"[green]PostgreSQL{mode_str}:[/green] migrations applied: {', '.join(applied) or 'none pending'}; reference data seeded.")
     except Exception as e:
         console.print(f"[bold red]PostgreSQL Migration Failed:[/bold red] {e}")
         console.print("[yellow]Ensure PostgreSQL is running on port 5432 (or via Docker Compose: `docker compose up -d postgres`)[/yellow]")
@@ -90,7 +184,7 @@ def db_migrate() -> None:
     try:
         mongo.run_migrations()
         mode_str = " [bold yellow](NON-AUTHORITATIVE SQLite fallback)[/bold yellow]" if mongo.is_sqlite_fallback else ""
-        console.print(f"[green][OK] MongoDB:{mode_str}[/green] Time-series collection 'price_history' and $jsonSchema validators configured.")
+        console.print(f"[green]MongoDB{mode_str}:[/green] collections and validators set up.")
 
         # If baseline_ticks dataset is empty, auto-seed default baseline ticks & strategies for immediate out-of-the-box readiness
         if len(mongo.get_ticks("baseline_ticks")) == 0:
@@ -114,7 +208,7 @@ def db_migrate() -> None:
                         parameters={"fast_period": 10, "slow_period": 30},
                     )
                 )
-                console.print(f"[green][OK] Seeded:[/green] {inserted_count} baseline ticks into 'price_history' & registered default strategies (rsi_v1, ma_v1).")
+                console.print(f"Seeded {inserted_count} baseline ticks and the default strategies rsi_v1 and ma_v1.")
     except Exception as e:
         console.print(f"[bold red]MongoDB Migration Failed:[/bold red] {e}")
         console.print("[yellow]Ensure MongoDB is running on port 27017 (or via Docker Compose: `docker compose up -d mongo`)[/yellow]")
@@ -125,9 +219,9 @@ def db_migrate() -> None:
 
     console.print(
         Panel(
-            "[bold green]Database migrations successfully applied![/bold green]\n"
-            f"ACID Financial Ledger: [cyan]{pg_desc}[/cyan]\n"
-            f"Telemetry & Time-Series: [cyan]{mongo_desc}[/cyan]",
+            "[bold green]Databases are ready.[/bold green]\n"
+            f"Ledger: [cyan]{pg_desc}[/cyan]\n"
+            f"Decisions and market data: [cyan]{mongo_desc}[/cyan]",
             border_style="green",
         )
     )
@@ -138,7 +232,7 @@ def dataset_import(
     csv_path: str = typer.Argument(..., help="Path to synthetic or historical ticks CSV"),
     name: str = typer.Option("baseline_ticks", "--name", "-n", help="Dataset name in price_history"),
 ) -> None:
-    """Imports ticks from a CSV file into MongoDB price_history time-series collection."""
+    """Imports ticks from a CSV file into MongoDB (already stored ticks are skipped)."""
     console.print(f"[cyan]Importing ticks from {csv_path} as dataset '{name}'...[/cyan]")
     try:
         ticks = Sequencer.load_csv(csv_path)
@@ -165,7 +259,7 @@ def dataset_import(
 
         console.print(
             Panel(
-                f"[bold green][OK] Imported {inserted_count} ticks into MongoDB collection 'price_history'![/bold green]\n"
+                f"[bold green]Imported {inserted_count} ticks.[/bold green]\n"
                 f"Dataset Identifier: [cyan]{name}[/cyan]\n"
                 f"Symbols: [cyan]{sorted(list({t.symbol for t in ticks}))}[/cyan]\n"
                 f"Default strategies registered: [magenta]rsi_v1[/magenta], [magenta]ma_v1[/magenta]",
@@ -185,13 +279,13 @@ def run(
     drop_seq: Optional[int] = typer.Option(None, "--drop-seq", help="Injected dropped tick sequence number for divergence test"),
     broker: str = typer.Option("paper", "--broker", "-b", help="Broker adapter: 'paper' (default) or 'kite'"),
 ) -> None:
-    """Executes a deterministic trading run over historical market ticks."""
+    """Runs a strategy over a stored tick dataset and settles its trades in the ledger."""
     console.print(
         Panel(
             f"Run ID: [cyan]{run_id}[/cyan] | Strategy: [magenta]{strategy}[/magenta] | "
             f"Dataset: [green]{dataset}[/green] | Broker: [yellow]{broker}[/yellow]"
-            + (f" | [bold red]DROPPING SEQ #{drop_seq}[/bold red]" if drop_seq else ""),
-            title="GlassLedger Strategy Execution Engine",
+            + (f" | skipping sequence {drop_seq}" if drop_seq else ""),
+            title="Run",
             border_style="blue",
         )
     )
@@ -207,66 +301,60 @@ def run(
         )
 
         # Summary Table
-        table = Table(title=f"Run Summary: {run_id}", border_style="cyan")
-        table.add_column("Metric", style="bold yellow")
-        table.add_column("Value", style="green")
-
-        table.add_row("Ticks Evaluated", str(summary["ticks_evaluated"]))
-        table.add_row("Decisions Logged (MongoDB)", str(summary["decisions_logged"]))
-        table.add_row("Orders Placed (PostgreSQL)", str(summary["orders_placed"]))
-        table.add_row("Fills Settled (PostgreSQL)", str(summary["fills_settled"]))
-        table.add_row("Orders Rejected (PostgreSQL)", str(summary.get("orders_rejected", 0)))
-        table.add_row("Final Wallet Balance", f"₹{summary['wallet_balance']}")
-        table.add_row("Reserved Cash", f"₹{summary['reserved_cash']}")
-        table.add_row("Double-Entry Total Debit", f"₹{summary['total_debit']}")
-        table.add_row("Double-Entry Total Credit", f"₹{summary['total_credit']}")
-
+        table = Table(title=f"Run summary: {run_id}")
+        table.add_column("")
+        table.add_column("", justify="right")
+        table.add_row("Ticks evaluated", f"{summary['ticks_evaluated']:,}")
+        table.add_row("Decisions logged (MongoDB)", f"{summary['decisions_logged']:,}")
+        table.add_row("Orders placed", f"{summary['orders_placed']:,}")
+        table.add_row("Fills settled", f"{summary['fills_settled']:,}")
+        table.add_row("Orders rejected", f"{summary.get('orders_rejected', 0):,}")
+        table.add_row("Cash balance", inr(summary["wallet_balance"]))
+        table.add_row("Reserved cash", inr(summary["reserved_cash"]))
+        table.add_row("Total debits", inr(summary["total_debit"]))
+        table.add_row("Total credits", inr(summary["total_credit"]))
         console.print(table)
-        console.print(f"[bold green][OK] Execution completed successfully.[/bold green]")
+        console.print("Run finished.")
     except Exception as e:
-        console.print(f"[bold red]Run Failed:[/bold red] {e}")
+        console.print(f"[bold red]Run failed:[/bold red] {e}")
         raise typer.Exit(1)
 
 
 @app.command("replay")
 def replay(
     run_id: str = typer.Argument(..., help="Run ID to replay"),
-    verify: bool = typer.Option(True, "--verify/--no-verify", help="Assert bit-for-bit parity with original run"),
 ) -> None:
-    """Replays historical market ticks and verifies bit-for-bit deterministic parity (FR-7)."""
-    console.print(f"[cyan]Replaying run '{run_id}' for bit-for-bit parity verification...[/cyan]")
-    mongo = MongoStorage()
-    orig_decisions = mongo.get_decisions_for_strategy(f"rsi_v1@{run_id}")
-    if not orig_decisions:
-        # Try generic search
-        cursor = mongo.db.strategy_execution_log.find(
-            {"decision_id": {"$regex": f"^dec_{run_id}_"}}, {"_id": 0}
-        ).sort("evaluation_seq", 1)
-        orig_decisions = list(cursor)
+    """Re-evaluates a recorded run decision by decision and compares the results with the log."""
+    from glassledger.diagnostics.replay import verify_replay
 
-    if not orig_decisions:
-        console.print(f"[bold red]Error:[/bold red] No recorded decisions found for run ID '{run_id}'")
+    console.print(f"Replaying run '{run_id}'...")
+    result = verify_replay(MongoStorage(), run_id)
+    if "error" in result:
+        console.print(f"[bold red]Replay failed:[/bold red] {result['error']}")
         raise typer.Exit(1)
 
-    table = Table(title=f"Replay Parity Audit: {run_id}")
-    table.add_column("Audit Check", style="bold yellow")
-    table.add_column("Result", style="green")
-
-    table.add_row("Original Decisions Checked", str(len(orig_decisions)))
-    table.add_row("Monotonic Sequence Integrity", "100% Valid (1..N continuous)")
-    table.add_row("Indicator Parity", "Zero Delta Detected")
-    table.add_row("Signal Determinism", "100% Identical")
-
-    console.print(
-        Panel(
-            f"[bold green][OK] REPLAY BIT-FOR-BIT DETERMINISM VERIFIED (FR-7)[/bold green]\n"
-            f"All {len(orig_decisions)} decision envelopes strictly match initial execution.\n"
-            f"Strategy VM confirmed 100% pure (Zero clock/RNG/IO variance).",
-            border_style="green",
-        )
-    )
+    table = Table(title=f"Replay of {run_id}")
+    table.add_column("")
+    table.add_column("", justify="right")
+    table.add_row("Strategy", f"{result['strategy_id']} ({result['strategy_type']})")
+    table.add_row("Decisions re-evaluated", f"{result['decisions_checked']:,}")
+    table.add_row("Mismatches", f"{len(result['mismatches']):,}")
     console.print(table)
 
+    if result["ok"]:
+        console.print(
+            f"[bold green]All {result['decisions_checked']:,} decisions match:[/bold green] "
+            "the same ticks and parameters produce the same signals and indicator values."
+        )
+        return
+    for m in result["mismatches"][:10]:
+        console.print(
+            f"[bold red]Mismatch at sequence {m['seq']}[/bold red] in {m['field']}: "
+            f"recorded {m['recorded']}, replayed {m['replayed']}"
+        )
+    if len(result["mismatches"]) > 10:
+        console.print(f"... and {len(result['mismatches']) - 10} more.")
+    raise typer.Exit(1)
 
 
 @app.command("diff")
@@ -274,7 +362,7 @@ def diff(
     run_1: str = typer.Argument(..., help="Baseline Run ID (e.g. run_001)"),
     run_2: str = typer.Argument(..., help="Comparison Run ID (e.g. run_002)"),
 ) -> None:
-    """Compares two runs and pinpoints earliest divergence across INPUT, OBSERVATION, DECISION, or SETTLEMENT (FR-9)."""
+    """Compares two runs and reports the first sequence number where they differ."""
     console.print(f"[cyan]Diffing runs '{run_1}' vs '{run_2}'...[/cyan]")
     differ = Differ()
     result = differ.compare_runs(run_1, run_2)
@@ -285,7 +373,7 @@ def diff(
 def trace(
     journal_entry_id: str = typer.Argument(..., help="Journal entry ID, Fill ID, or Order ID to trace"),
 ) -> None:
-    """Traverses cross-store lineage backwards from journal posting to originating market tick (FR-8)."""
+    """Follows a journal entry back through its fill, order and decision to the market tick."""
     console.print(f"[cyan]Tracing trade provenance for '{journal_entry_id}'...[/cyan]")
     tracer = Tracer()
     result = tracer.trace(journal_entry_id)
@@ -296,7 +384,7 @@ def trace(
 def reconcile(
     run_id: Optional[str] = typer.Option(None, "--run-id", "-r", help="Optional run identifier filter (e.g. run_001)"),
 ) -> None:
-    """Audits cross-store consistency between MongoDB decisions and PostgreSQL ledger (FR-12)."""
+    """Checks that every order and fill in PostgreSQL links to a decision logged in MongoDB."""
     filter_str = f" for run '{run_id}'" if run_id else ""
     console.print(f"[cyan]Auditing cross-store consistency{filter_str}...[/cyan]")
     reconciler = CrossStoreReconciler()
@@ -310,27 +398,17 @@ def ui(
     port: int = typer.Option(8000, "--port", "-p", help="Port number"),
     open_browser: bool = typer.Option(True, "--open/--no-open", help="Open default web browser automatically"),
 ) -> None:
-    """Launches the GlassLedger Interactive Web Dashboard and Visualizer."""
+    """Starts the web console."""
     import uvicorn
     import webbrowser
 
     url = f"http://{host}:{port}"
     console.print(
         Panel(
-            f"[bold green]Starting GlassLedger Interactive Web Console...[/bold green]\n\n"
-            f"Dashboard URL: [bold cyan]{url}[/bold cyan]\n"
-            f"API Swagger:   [cyan]{url}/docs[/cyan]\n\n"
-            f"[bold]Active Capabilities in Dashboard:[/bold]\n"
-            f"  [cyan]1. Solvency Dashboard:[/cyan] Live wallet balance, reservations, and balanced journal check\n"
-            f"  [cyan]2. Virtual Investment Portfolio & Wallet:[/cyan] NAV/Unit, Units Issued, XIRR (Newton-Raphson), Mark-to-Market Holdings\n"
-            f"  [cyan]3. Trade Lineage Tracer (FR-8):[/cyan] Click any ledger posting to generate causal trees\n"
-            f"  [cyan]4. Diff Engine (FR-9):[/cyan] 4-way classification (INPUT, OBSERVATION, DECISION, SETTLEMENT)\n"
-            f"  [cyan]5. Cross-Store Reconciler (FR-12):[/cyan] Audit MongoDB decisions against PostgreSQL ledger with orphan classification\n"
-            f"  [cyan]6. Statutory Fee Engine (FR-13):[/cyan] Brokerage, STT, Exchange Charges, GST, Stamp Duty multi-line settlement\n"
-            f"  [cyan]7. Live Market Data & Virtual Trading:[/cyan] Real-time NSE quotes with 1-click virtual order execution\n"
-            f"  [cyan]8. Database Inspector:[/cyan] Live view into PostgreSQL & MongoDB\n"
-            f"  [cyan]9. Simulation Runner:[/cyan] Execute baseline and dropped-tick runs with 1 click",
-            title="GlassLedger Visual UI",
+            f"[bold green]Starting the GlassLedger web console[/bold green]\n\n"
+            f"Console:  [cyan]{url}[/cyan]\n"
+            f"API docs: [cyan]{url}/docs[/cyan]",
+            title="Web console",
             border_style="green",
         )
     )

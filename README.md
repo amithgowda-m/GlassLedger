@@ -124,11 +124,15 @@ Use it for demos only. A fallback file from an older schema version is renamed t
 
 ### 3. Run a Strategy Simulation
 ```bash
+glassledger db reset --yes            # optional: clean ledger (investor 1 with ₹1,00,000); market data is kept
 glassledger run --dataset baseline_ticks --strategy rsi_v1 --run-id demo_002
-glassledger replay demo_002 --verify
+glassledger replay demo_002            # re-evaluates every decision and compares it with the log
 glassledger trace <entry_id>          # copy an entry id from the Ledger tab
 glassledger reconcile --run-id demo_002
+glassledger portfolio                 # cash, holdings at the last price, realized/unrealized P&L, debits vs credits
 ```
+
+At the end of a run, each traded symbol is marked at its last tick close, so unrealized P&L is valued at the latest bar.
 
 ### 4. Launch the Web Console
 ```bash

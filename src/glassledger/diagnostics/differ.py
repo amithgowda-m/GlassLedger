@@ -123,67 +123,45 @@ class Differ:
         return {
             "identical": True,
             "total_sequences_verified": len(all_seqs),
-            "message": "Both runs achieved 100% deterministic parity across all inputs, observations, and decisions.",
+            "message": "The runs are identical in inputs, indicators and decisions.",
         }
 
     def render_diff(self, diff_result: dict[str, Any], console: Optional[Console] = None) -> None:
         console = console or Console()
         if "error" in diff_result:
-            console.print(f"[bold red]Diff Error:[/bold red] {diff_result['error']}")
+            console.print(f"[bold red]Comparison failed:[/bold red] {diff_result['error']}")
             return
 
         if diff_result.get("identical"):
             console.print(
                 Panel(
-                    f"[bold green][OK] PARITY VERIFIED[/bold green]\n"
-                    f"Aligned {diff_result['total_sequences_verified']} sequences.\n"
-                    f"Zero divergence detected across INPUT, OBSERVATION, DECISION, and SETTLEMENT layers.",
-                    title="Differential Diagnostic Engine (FR-9)",
+                    "[bold green]The runs are identical.[/bold green]\n"
+                    f"No differences in inputs, indicators, decisions or settlement across "
+                    f"{diff_result['total_sequences_verified']:,} sequence numbers.",
+                    title="Compare runs",
                     border_style="green",
                 )
             )
             return
 
         seq = diff_result["first_divergence_seq"]
-        cls_type = diff_result["classification"]
-        reason = diff_result["reason"]
-
-        table = Table(title=f"First Divergence at Sequence #{seq} [{cls_type}]")
-        table.add_column("Layer", style="bold yellow")
-        table.add_column("Run 1", style="cyan")
-        table.add_column("Run 2", style="magenta")
-
+        kind = str(diff_result["classification"]).lower()
         r1 = diff_result.get("run_1_state") or {}
         r2 = diff_result.get("run_2_state") or {}
 
-        table.add_row(
-            "Trigger Tick",
-            str(r1.get("trigger_tick", "MISSING")),
-            str(r2.get("trigger_tick", "MISSING")),
-        )
-        table.add_row(
-            "Indicator Snapshot",
-            str(r1.get("indicator_state", "N/A")),
-            str(r2.get("indicator_state", "N/A")),
-        )
-        table.add_row(
-            "Signal",
-            str(r1.get("signal", "N/A")),
-            str(r2.get("signal", "N/A")),
-        )
-        table.add_row(
-            "Order Ref",
-            str(r1.get("order_id", "None")),
-            str(r2.get("order_id", "None")),
-        )
-
         console.print(
             Panel(
-                f"[bold red][!] DIVERGENCE DETECTED[/bold red]\n"
-                f"[bold]Root Cause Classification:[/bold] [bold red]{cls_type}[/bold red]\n"
-                f"[bold]Diagnostic Reason:[/bold] {reason}\n\n",
-                title="Differential Diagnostic Engine (FR-9)",
-                border_style="red",
+                f"[bold]First difference at sequence {seq}[/bold] (kind: {kind})\n{diff_result['reason']}",
+                title="Compare runs",
+                border_style="yellow",
             )
         )
+        table = Table()
+        table.add_column("")
+        table.add_column("Run 1")
+        table.add_column("Run 2")
+        table.add_row("Market tick", str(r1.get("trigger_tick", "missing")), str(r2.get("trigger_tick", "missing")))
+        table.add_row("Indicators", str(r1.get("indicator_state", "n/a")), str(r2.get("indicator_state", "n/a")))
+        table.add_row("Signal", str(r1.get("signal", "n/a")), str(r2.get("signal", "n/a")))
+        table.add_row("Order", str(r1.get("order_id", "none")), str(r2.get("order_id", "none")))
         console.print(table)

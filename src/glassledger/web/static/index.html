@@ -871,6 +871,14 @@ class MomentumStrategy(BaseStrategy):
       return (opts.signed && n > 0 ? '+' + sym : sym) + body;
     }
 
+    // Signal badge coloured by the signal itself (buy, sell, hold)
+    function signalBadge(sig) {
+      if (!sig) return '<span class="badge badge-purple">none</span>';
+      const s = String(sig).toUpperCase();
+      const cls = s === 'BUY' ? 'badge-green' : (s === 'SELL' ? 'badge-rose' : 'badge-purple');
+      return `<span class="badge ${cls}">${s.charAt(0) + s.slice(1).toLowerCase()}</span>`;
+    }
+
     // Account display names
     function formatAccountBadge(acct) {
       if (acct === 'CASH') return '<span class="account-pill pill-cash">Cash</span>';
@@ -1065,7 +1073,7 @@ class MomentumStrategy(BaseStrategy):
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <div>
                 <span class="badge badge-rose" style="font-size:0.85rem;">First difference at sequence ${seq}</span>
-                <span class="badge badge-amber" style="margin-left:0.5rem; font-size:0.85rem;">Kind: ${cls}</span>
+                <span class="badge badge-amber" style="margin-left:0.5rem; font-size:0.85rem;">Kind: ${String(cls).toLowerCase()}</span>
               </div>
             </div>
             <p style="color:var(--text-main); margin-top:0.75rem; font-size:0.95rem;">${data.reason}</p>
@@ -1092,8 +1100,8 @@ class MomentumStrategy(BaseStrategy):
               </tr>
               <tr>
                 <td><strong>Signal</strong></td>
-                <td><span class="badge badge-green">${r1.signal || 'N/A'}</span></td>
-                <td><span class="badge badge-rose">${r2.signal || 'N/A'}</span></td>
+                <td>${signalBadge(r1.signal)}</td>
+                <td>${signalBadge(r2.signal)}</td>
               </tr>
               <tr>
                 <td><strong>Order</strong></td>
@@ -1278,7 +1286,7 @@ class MomentumStrategy(BaseStrategy):
             <div style="margin-bottom:1rem; padding:1rem; border:1px solid var(--border-subtle); border-radius:8px; background:var(--surface-sunk);">
               <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
                 <strong style="color:var(--accent-cyan);">${tbl}</strong>
-                <span class="badge badge-cyan">${info.count} rows</span>
+                <span class="badge badge-cyan">${info.count.toLocaleString('en-IN')} ${info.count === 1 ? 'row' : 'rows'}</span>
               </div>
               <pre style="font-size:0.7rem; color:var(--text-muted); overflow-x:auto;">${JSON.stringify(info.sample.slice(0, 2), null, 2)}</pre>
             </div>
@@ -1292,7 +1300,7 @@ class MomentumStrategy(BaseStrategy):
             <div style="margin-bottom:1rem; padding:1rem; border:1px solid var(--border-subtle); border-radius:8px; background:var(--surface-sunk);">
               <div style="display:flex; justify-content:space-between; margin-bottom:0.5rem;">
                 <strong style="color:var(--accent-purple);">${coll}</strong>
-                <span class="badge badge-purple">${info.count} documents</span>
+                <span class="badge badge-purple">${info.count.toLocaleString('en-IN')} ${info.count === 1 ? 'document' : 'documents'}</span>
               </div>
               <pre style="font-size:0.7rem; color:var(--text-muted); overflow-x:auto;">${JSON.stringify(info.sample.slice(0, 1), null, 2)}</pre>
             </div>
@@ -1595,6 +1603,12 @@ class MomentumStrategy(BaseStrategy):
       const q = new URLSearchParams(location.search);
       if (q.get('tab')) switchTab(q.get('tab'));
       if (q.get('sub')) switchSimSubTab(q.get('sub'));
+      // ?run1=...&run2=... pre-fills Compare runs and runs the comparison
+      if (q.get('run1') && q.get('run2')) {
+        document.getElementById('diffRun1').value = q.get('run1');
+        document.getElementById('diffRun2').value = q.get('run2');
+        executeDiff();
+      }
     })();
   </script>
 </body>
