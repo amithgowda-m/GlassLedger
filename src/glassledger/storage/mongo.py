@@ -110,7 +110,7 @@ class FallbackCollection:
 
     def insert_one(self, doc: dict) -> Any:
         d = dict(doc)
-        doc_id = str(d.get("decision_id") or d.get("strategy_id") or d.get("event_id") or uuid.uuid4())
+        doc_id = str(d.get("decision_id") or d.get("run_id") or d.get("strategy_id") or d.get("event_id") or uuid.uuid4())
         data = pickle.dumps(d)
         with self._get_conn() as conn:
             conn.execute(
@@ -123,7 +123,7 @@ class FallbackCollection:
         rows = []
         for doc in docs:
             d = dict(doc)
-            doc_id = str(d.get("decision_id") or d.get("strategy_id") or d.get("event_id") or uuid.uuid4())
+            doc_id = str(d.get("decision_id") or d.get("run_id") or d.get("strategy_id") or d.get("event_id") or uuid.uuid4())
             rows.append((doc_id, pickle.dumps(d)))
         with self._get_conn() as conn:
             conn.executemany(
@@ -188,6 +188,7 @@ class FallbackCollection:
         d = dict(doc)
         doc_id = str(
             d.get("decision_id")
+            or d.get("run_id")
             or d.get("strategy_id")
             or d.get("event_id")
             or (list(filter.values())[0] if filter else uuid.uuid4())
@@ -227,7 +228,7 @@ class FallbackDatabase:
         self._collections: dict[str, FallbackCollection] = {}
 
     def list_collection_names(self) -> list[str]:
-        return ["price_history", "strategies", "strategy_execution_log"]
+        return ["price_history", "strategies", "strategy_execution_log", "backtest_runs", "custom_strategies"]
 
     def create_collection(self, name: str, **kwargs) -> FallbackCollection:
         return self[name]
@@ -438,6 +439,10 @@ class MongoStorage:
             [("strategy_id", ASCENDING), ("evaluation_seq", ASCENDING)], unique=True
         )
 
+        # 4. Backtest runs and user-written strategies (no validator: plain documents)
+        db.backtest_runs.create_index([("run_id", ASCENDING)], unique=True)
+        db.custom_strategies.create_index([("strategy_id", ASCENDING)], unique=True)
+
     def save_ticks(self, ticks: list[Tick], dataset_name: str = "default") -> int:
         """
         Inserts ticks, idempotent per (dataset_name, event_id): ticks already stored in the
@@ -534,3 +539,31 @@ class MongoStorage:
     def get_strategy(self, strategy_id: str) -> Optional[dict[str, Any]]:
         doc = self.db.strategies.find_one({"strategy_id": strategy_id}, {"_id": 0})
         return _from_bson(doc) if doc else None
+
+    # ------------------------------------------------------------------ backtest runs
+
+    def create_backtest_run(self, doc: dict[str, Any]) -> None:
+        self.db.backtest_runs.insert_one(_to_bson(dict(doc)))
+
+    def update_backtest_run(self, run_id: str, fields: dict[str, Any]) -> None:
+        self.db.backtest_runs.update_one({"run_id": run_id}, {"$set": _to_bson(dict(fields))})
+
+    def get_backtest_run(self, run_id: str) -> Optional[dict[str, Any]]:
+        doc = self.db.backtest_runs.find_one({"run_id": run_id}, {"_id": 0})
+        return _from_bson(doc) if doc else None
+
+    def list_backtest_runs(self) -> list[dict[str, Any]]:
+        docs = [_from_bson(d) for d in self.db.backtest_runs.find({}, {"_id": 0})]
+        return sorted(docs, key=lambda d: str(d.get("started_at", "")), reverse=True)
+
+    # ------------------------------------------------------------------ user-written strategies
+
+    def save_custom_strategy(self, doc: dict[str, Any]) -> None:
+        self.db.custom_strategies.replace_one({"strategy_id": doc["strategy_id"]}, _to_bson(dict(doc)), upsert=True)
+
+    def get_custom_strategy(self, strategy_id: str) -> Optional[dict[str, Any]]:
+        doc = self.db.custom_strategies.find_one({"strategy_id": strategy_id}, {"_id": 0})
+        return _from_bson(doc) if doc else None
+
+    def list_custom_strategies(self) -> list[dict[str, Any]]:
+        return [_from_bson(d) for d in self.db.custom_strategies.find({}, {"_id": 0})]

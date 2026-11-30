@@ -44,8 +44,13 @@ def verify_replay(mongo: MongoStorage, run_id: str) -> dict[str, Any]:
         return {"run_id": run_id, "error": f"No recorded decisions found for run '{run_id}'."}
 
     base_strategy_id = str(decisions[0]["strategy_id"]).split("@", 1)[0]
-    strategy_type, parameters = resolve_strategy(mongo, base_strategy_id)
-    strategy = get_strategy(strategy_type)
+    strategy, strategy_type, parameters, fingerprint = resolve_strategy(mongo, base_strategy_id)
+    run_doc = mongo.get_backtest_run(run_id)
+    code_changed = False
+    if run_doc:
+        # Use exactly the parameters the run used, and notice if the strategy code changed since.
+        parameters = dict(run_doc.get("parameters") or parameters)
+        code_changed = run_doc.get("strategy_fingerprint") not in (None, fingerprint)
 
     state: dict[str, Any] = {}
     mismatches: list[dict[str, Any]] = []
@@ -64,6 +69,8 @@ def verify_replay(mongo: MongoStorage, run_id: str) -> dict[str, Any]:
         "strategy_id": base_strategy_id,
         "strategy_type": strategy_type,
         "parameters": parameters,
+        "parameters_source": "run record" if run_doc else "current strategy config",
+        "strategy_code_changed_since_run": code_changed,
         "decisions_checked": len(decisions),
         "mismatches": mismatches,
         "ok": not mismatches,

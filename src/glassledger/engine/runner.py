@@ -1,6 +1,9 @@
+from datetime import datetime, timezone
 from decimal import Decimal
+import hashlib
 from pathlib import Path
 from typing import Any, Optional
+
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
 
 from glassledger.config import settings
@@ -13,6 +16,7 @@ from glassledger.domain.models import (
     Tick,
 )
 from glassledger.domain.strategies import get_strategy
+from glassledger.domain.strategies.base import BaseStrategy
 from glassledger.engine.broker import BrokerAdapter, get_broker
 from glassledger.engine.sequencer import Sequencer
 from glassledger.storage.mongo import MongoStorage
@@ -23,19 +27,36 @@ DEFAULT_PARAMETERS = {
     "RSI_THRESHOLD": {"period": 14, "oversold": "30.0000", "overbought": "70.0000"},
     "MA_CROSSOVER": {"fast_period": 10, "slow_period": 30},
 }
+DEFAULT_CAPITAL = Decimal("100000.0000")
+DEFAULT_QUANTITY = 10
 
 
-def resolve_strategy(mongo: MongoStorage, strategy_id: str) -> tuple[str, dict[str, Any]]:
+def code_fingerprint(source_code: str) -> str:
+    return "sha256:" + hashlib.sha256(source_code.encode("utf-8")).hexdigest()
+
+
+def resolve_strategy(mongo: MongoStorage, strategy_id: str) -> tuple[BaseStrategy, str, dict[str, Any], str]:
     """
-    Strategy type and parameters for a strategy id: from the strategies collection if registered,
-    otherwise a default chosen by name ("rsi" in the id means RSI, anything else MA crossover).
-    Used by both the runner and replay, so a replay evaluates exactly what the run evaluated.
+    Returns (strategy instance, strategy type, default parameters, fingerprint) for a strategy id:
+      1. a user-written strategy in custom_strategies (code is validated and loaded),
+      2. a built-in registered in strategies (RSI_THRESHOLD / MA_CROSSOVER),
+      3. otherwise a built-in chosen by name ("rsi" in the id means RSI, anything else MA crossover).
+    The fingerprint identifies the exact code that ran, so a later replay can detect changes.
     """
+    from glassledger.engine.strategy_loader import load_strategy_from_source
+
+    custom = mongo.get_custom_strategy(strategy_id)
+    if custom:
+        instance = load_strategy_from_source(custom["source_code"], custom["class_name"])
+        return instance, "CUSTOM", dict(custom.get("parameters") or {}), code_fingerprint(custom["source_code"])
     doc = mongo.get_strategy(strategy_id)
     if doc:
-        return doc["strategy_type"], doc.get("parameters", {})
-    strategy_type = "RSI_THRESHOLD" if "rsi" in strategy_id.lower() else "MA_CROSSOVER"
-    return strategy_type, dict(DEFAULT_PARAMETERS[strategy_type])
+        strategy_type = doc["strategy_type"]
+        params = doc.get("parameters", {}) or dict(DEFAULT_PARAMETERS.get(strategy_type, {}))
+    else:
+        strategy_type = "RSI_THRESHOLD" if "rsi" in strategy_id.lower() else "MA_CROSSOVER"
+        params = dict(DEFAULT_PARAMETERS[strategy_type])
+    return get_strategy(strategy_type), strategy_type, dict(params), f"builtin:{strategy_type}"
 
 
 class Runner:
@@ -49,6 +70,22 @@ class Runner:
         self.mongo = mongo_storage or MongoStorage()
         self.broker = broker or get_broker(settings.default_broker)
 
+    def _load_ticks(self, dataset_name: str) -> list[Tick]:
+        ticks = self.mongo.get_ticks(dataset_name)
+        if not ticks:
+            # Auto-bootstrap baseline_ticks if synthetic_ticks.csv exists
+            synth_path = Path("data/synthetic_ticks.csv")
+            if dataset_name in ("baseline_ticks", "default") and synth_path.exists():
+                self.mongo.save_ticks(Sequencer.load_csv(str(synth_path)), dataset_name=dataset_name)
+                ticks = self.mongo.get_ticks(dataset_name)
+        if not ticks:
+            raise ValueError(
+                f"No ticks found in MongoDB for dataset: '{dataset_name}'. "
+                f"Seed default ticks with `glassledger db migrate` or import via "
+                f"`glassledger dataset import data/synthetic_ticks.csv --name {dataset_name}`."
+            )
+        return ticks
+
     def run_strategy(
         self,
         dataset_name: str,
@@ -57,146 +94,166 @@ class Runner:
         drop_seq: Optional[int] = None,
         fail_before_settlement_seq: Optional[int] = None,
         show_progress: bool = True,
+        parameters: Optional[dict[str, Any]] = None,
+        initial_capital: Decimal = DEFAULT_CAPITAL,
+        quantity: int = DEFAULT_QUANTITY,
     ) -> dict[str, Any]:
         """
-        Executes a deterministic trading run over the dataset.
-        Enforces FR-12 Write Ordering: Mongo decision envelope logged FIRST,
-        followed by PostgreSQL atomic order reservation and settlement.
+        Runs a strategy over a stored tick dataset as one backtest:
+          - the run trades on its own new account (investor) funded with initial_capital;
+          - its configuration, exact parameters and status are kept in MongoDB backtest_runs;
+          - for every tick the decision is logged in MongoDB FIRST, then any order is settled
+            in one PostgreSQL transaction (insufficient funds or shares -> REJECTED order).
         """
-        strategy_type, parameters = resolve_strategy(self.mongo, strategy_id)
+        if self.mongo.get_backtest_run(run_id) or self.mongo.db.strategy_execution_log.find_one(
+            {"decision_id": {"$regex": f"^dec_{run_id}_"}}
+        ):
+            raise ValueError(f"Run id '{run_id}' already exists; choose a new run id.")
+        if quantity <= 0:
+            raise ValueError("quantity must be positive")
+        initial_capital = Decimal(str(initial_capital))
+        if initial_capital <= 0:
+            raise ValueError("initial_capital must be positive")
 
-        strategy = get_strategy(strategy_type)
-        ticks = self.mongo.get_ticks(dataset_name)
-        if not ticks:
-            # Auto-bootstrap baseline_ticks if synthetic_ticks.csv exists
-            synth_path = Path("data/synthetic_ticks.csv")
-            if dataset_name in ("baseline_ticks", "default") and synth_path.exists():
-                loaded_ticks = Sequencer.load_csv(str(synth_path))
-                self.mongo.save_ticks(loaded_ticks, dataset_name=dataset_name)
-                ticks = self.mongo.get_ticks(dataset_name)
+        strategy, strategy_type, base_params, fingerprint = resolve_strategy(self.mongo, strategy_id)
+        run_parameters = {**base_params, **(parameters or {})}
 
-        if not ticks:
+        ticks = self._load_ticks(dataset_name)
+        symbols = sorted({t.symbol for t in ticks})
+        if len(symbols) != 1:
             raise ValueError(
-                f"No ticks found in MongoDB for dataset: '{dataset_name}'. "
-                f"Seed default ticks with `glassledger db migrate` or import via "
-                f"`glassledger dataset import data/synthetic_ticks.csv --name {dataset_name}`."
+                f"Dataset '{dataset_name}' contains {len(symbols)} symbols ({', '.join(symbols[:5])}); "
+                "a backtest run trades exactly one symbol."
             )
 
+        investor_id = self.pg.create_investor(
+            name=f"Backtest {run_id}"[:100], email=f"{run_id}@backtest.local", opening_balance=initial_capital
+        )
+        started = datetime.now(timezone.utc)
+        self.mongo.create_backtest_run({
+            "run_id": run_id,
+            "investor_id": investor_id,
+            "strategy_id": strategy_id,
+            "strategy_type": strategy_type,
+            "strategy_fingerprint": fingerprint,
+            "parameters": run_parameters,
+            "dataset_name": dataset_name,
+            "symbol": symbols[0],
+            "initial_capital": initial_capital,
+            "quantity_per_trade": quantity,
+            "drop_seq": drop_seq,
+            "broker": type(self.broker).__name__,
+            "status": "RUNNING",
+            "status_reason": None,
+            "ticks_evaluated": 0,
+            "started_at": started,
+            "finished_at": None,
+        })
+
         state: dict[str, Any] = {}
-        ticks_evaluated = 0
-        decisions_logged = 0
-        orders_placed = 0
-        fills_settled = 0
-        orders_rejected = 0
+        counts = {"ticks_evaluated": 0, "decisions_logged": 0, "orders_placed": 0,
+                  "fills_settled": 0, "orders_rejected": 0}
 
-        # Run stream with optional dropped tick injection
-        tick_stream = Sequencer.stream_ticks(ticks, drop_seq=drop_seq)
+        try:
+            with Progress(
+                SpinnerColumn(),
+                TextColumn("[progress.description]{task.description}"),
+                BarColumn(),
+                TaskProgressColumn(),
+                disable=not show_progress,
+            ) as progress:
+                task = progress.add_task(f"Running {strategy_id} on {dataset_name}", total=len(ticks))
 
-        with Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            BarColumn(),
-            TaskProgressColumn(),
-            disable=not show_progress,
-        ) as progress:
-            task = progress.add_task(f"Running {strategy_id} on {dataset_name}", total=len(ticks))
+                for seq, tick in Sequencer.stream_ticks(ticks, drop_seq=drop_seq):
+                    # 1. Pure strategy evaluation
+                    state, signal, snapshot = strategy.evaluate(state, tick, run_parameters)
+                    counts["ticks_evaluated"] += 1
 
-            for seq, tick in tick_stream:
-                # 1. Pure VM evaluation
-                new_state, signal, snapshot = strategy.evaluate(state, tick, parameters)
-                state = new_state
-                ticks_evaluated += 1
+                    decision_id = f"dec_{run_id}_{seq:06d}"
+                    order_id: Optional[str] = None
+                    order: Optional[OrderIntent] = None
 
-                decision_id = f"dec_{run_id}_{seq:06d}"
-                order_id: Optional[str] = None
-                side: Optional[OrderSide] = None
-                order: Optional[OrderIntent] = None
+                    if signal in (Signal.BUY, Signal.SELL):
+                        order_id = f"ord_{run_id}_{seq:06d}"
+                        side = OrderSide.BUY if signal == Signal.BUY else OrderSide.SELL
+                        if side == OrderSide.BUY:
+                            # Reserve the estimated cost plus a slippage and fee cushion
+                            estimated_price = tick.price + settings.default_slippage
+                            cost = Decimal(quantity) * estimated_price
+                            reserved_amount = (cost * (Decimal("1.0000") + settings.default_fee_rate)).quantize(Decimal("0.0001"))
+                        else:
+                            reserved_amount = Decimal("0.0000")
+                        order = OrderIntent(
+                            order_id=order_id,
+                            investor_id=investor_id,
+                            symbol=tick.symbol,
+                            side=side,
+                            quantity=quantity,
+                            price=tick.price,
+                            reserved_amount=reserved_amount,
+                            status=OrderStatus.PENDING,
+                            decision_ref=decision_id,
+                        )
 
-                if signal in (Signal.BUY, Signal.SELL):
-                    order_id = f"ord_{run_id}_{seq:06d}"
-                    side = OrderSide.BUY if signal == Signal.BUY else OrderSide.SELL
-                    qty = 10  # Standard lot size
-
-                    if side == OrderSide.BUY:
-                        # Estimate reservation with fee and slippage cushion
-                        estimated_price = tick.price + settings.default_slippage
-                        cost = Decimal(qty) * estimated_price
-                        reserved_amount = (cost * (Decimal("1.0000") + settings.default_fee_rate)).quantize(Decimal("0.0001"))
-                    else:
-                        reserved_amount = Decimal("0.0000")
-
-                    order = OrderIntent(
+                    # 2. Write ordering: the decision goes to MongoDB FIRST
+                    self.mongo.log_decision(DecisionSnapshot(
+                        decision_id=decision_id,
+                        strategy_id=f"{strategy_id}@{run_id}",
+                        evaluation_seq=seq,
+                        trigger_tick={
+                            "event_id": tick.event_id,
+                            "symbol": tick.symbol,
+                            "price": str(tick.price),
+                            "volume": tick.volume,
+                            "timestamp": tick.timestamp.isoformat(),
+                        },
+                        indicator_state=snapshot,
+                        signal=signal,
                         order_id=order_id,
-                        investor_id=1,
-                        symbol=tick.symbol,
-                        side=side,
-                        quantity=qty,
-                        price=tick.price,
-                        reserved_amount=reserved_amount,
-                        status=OrderStatus.PENDING,
-                        decision_ref=decision_id,
-                    )
+                    ))
+                    counts["decisions_logged"] += 1
 
-                # 2. FR-12 REQUIRED WRITE ORDERING: Write decision to Mongo FIRST
-                decision = DecisionSnapshot(
-                    decision_id=decision_id,
-                    strategy_id=f"{strategy_id}@{run_id}",
-                    evaluation_seq=seq,
-                    trigger_tick={
-                        "event_id": tick.event_id,
-                        "symbol": tick.symbol,
-                        "price": str(tick.price),
-                        "volume": tick.volume,
-                        "timestamp": tick.timestamp.isoformat(),
-                    },
-                    indicator_state=snapshot,
-                    signal=signal,
-                    order_id=order_id,
-                )
-                self.mongo.log_decision(decision)
-                decisions_logged += 1
+                    # Failure injection hook between the two writes (tests)
+                    if fail_before_settlement_seq is not None and seq == fail_before_settlement_seq:
+                        raise RuntimeError(
+                            f"INJECTED_FAILURE_AFTER_MONGO_BEFORE_POSTGRES: Simulated crash at seq {seq}"
+                        )
 
-                # FR-12 Failure injection hook between writes
-                if fail_before_settlement_seq is not None and seq == fail_before_settlement_seq:
-                    raise RuntimeError(
-                        f"INJECTED_FAILURE_AFTER_MONGO_BEFORE_POSTGRES: Simulated crash at seq {seq}"
-                    )
+                    # 3. Then intake -> broker -> settlement in one PostgreSQL transaction
+                    if order is not None:
+                        result = self.pg.execute_order(order, self.broker)
+                        if not result.get("replayed"):
+                            counts["orders_placed"] += 1
+                            if result["status"] == "FILLED":
+                                counts["fills_settled"] += 1
+                            elif result["status"] == "REJECTED":
+                                counts["orders_rejected"] += 1
 
-                # 3. SECOND: intake -> broker -> settlement in one PostgreSQL transaction.
-                #    Insufficient funds/holdings or a broker refusal becomes a REJECTED order
-                #    (reservations released), so the run continues and provenance is kept.
-                if order is not None:
-                    result = self.pg.execute_order(order, self.broker)
-                    if not result.get("replayed"):
-                        orders_placed += 1
-                        if result["status"] == "FILLED":
-                            fills_settled += 1
-                        elif result["status"] == "REJECTED":
-                            orders_rejected += 1
+                    progress.update(task, advance=1)
+        except BaseException as e:
+            self.mongo.update_backtest_run(run_id, {
+                "status": "FAILED", "status_reason": str(e)[:255],
+                "finished_at": datetime.now(timezone.utc), **counts,
+            })
+            raise
 
-                progress.update(task, advance=1)
+        # Mark the symbol at the close of its last tick, so holdings are valued at the latest bar.
+        self.pg.update_stock_price(symbols[0], ticks[-1].price)
+        self.mongo.update_backtest_run(run_id, {
+            "status": "COMPLETED", "finished_at": datetime.now(timezone.utc), **counts,
+        })
 
-        # Mark each traded symbol at the close of its last replayed tick, so holdings are
-        # valued at the latest bar rather than at the last order price.
-        last_price: dict[str, Decimal] = {}
-        for t in ticks:
-            last_price[t.symbol] = t.price
-        for symbol, price in last_price.items():
-            self.pg.update_stock_price(symbol, price)
-
-        investor = self.pg.get_investor_account(1)
-        holdings = self.pg.get_holdings(1)
-        journal = self.pg.get_journal_summary()
-
+        investor = self.pg.get_investor_account(investor_id)
+        holdings = self.pg.get_holdings(investor_id)
+        journal = self.pg.get_journal_summary(investor_id)
         return {
             "run_id": run_id,
+            "investor_id": investor_id,
             "dataset_name": dataset_name,
             "strategy_id": strategy_id,
-            "ticks_evaluated": ticks_evaluated,
-            "decisions_logged": decisions_logged,
-            "orders_placed": orders_placed,
-            "fills_settled": fills_settled,
-            "orders_rejected": orders_rejected,
+            "strategy_type": strategy_type,
+            "parameters": run_parameters,
+            **counts,
             "wallet_balance": str(investor.get("wallet_balance", "0.0000")),
             "reserved_cash": str(investor.get("reserved_cash", "0.0000")),
             "total_debit": str(journal.get("total_debit", "0.0000")),

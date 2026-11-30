@@ -1033,10 +1033,24 @@ class PostgresStorage:
             "total_pnl": total_unrealized + realized,
         }
 
-    def get_journal_summary(self) -> dict[str, Decimal]:
-        row = self._query(
-            "SELECT COALESCE(SUM(debit), 0) as total_debit, COALESCE(SUM(credit), 0) as total_credit FROM journal_entries"
-        )[0]
+    def get_journal_summary(self, investor_id: Optional[int] = None) -> dict[str, Decimal]:
+        """Total debits and credits of the whole journal, or of one investor's lines (fills + capital events)."""
+        if investor_id is None:
+            row = self._query(
+                "SELECT COALESCE(SUM(debit), 0) as total_debit, COALESCE(SUM(credit), 0) as total_credit FROM journal_entries"
+            )[0]
+        else:
+            row = self._query(
+                """
+                SELECT COALESCE(SUM(j.debit), 0) AS total_debit, COALESCE(SUM(j.credit), 0) AS total_credit
+                FROM journal_entries j
+                LEFT JOIN fills f ON f.fill_id = j.fill_id
+                LEFT JOIN orders o ON o.order_id = f.order_id
+                LEFT JOIN capital_events c ON c.event_id = j.capital_event_id
+                WHERE COALESCE(o.investor_id, c.investor_id) = %s
+                """,
+                (investor_id,),
+            )[0]
         return {
             "total_debit": _dec(row["total_debit"]).quantize(Decimal("0.0001")),
             "total_credit": _dec(row["total_credit"]).quantize(Decimal("0.0001")),
