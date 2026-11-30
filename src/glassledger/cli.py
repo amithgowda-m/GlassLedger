@@ -142,9 +142,9 @@ console = Console(legacy_windows=False)
 
 @db_app.command("reset")
 def db_reset(
-    yes: bool = typer.Option(False, "--yes", help="Confirm: delete all ledger data and decision logs"),
+    yes: bool = typer.Option(False, "--yes", help="Confirm: delete all ledger data, decision logs and backtest run records"),
 ) -> None:
-    """Resets the development ledger to a clean seed. Market-data datasets and strategy configs are kept."""
+    """Resets the development ledger to a clean seed. Market-data datasets and strategies (built-in and custom) are kept."""
     if not yes:
         console.print(
             "[bold red]Refusing to reset without confirmation.[/bold red] This deletes every investor, order, "
@@ -156,11 +156,13 @@ def db_reset(
     pg.reset_ledger()
     mongo = MongoStorage()
     removed = mongo.db.strategy_execution_log.delete_many({}).deleted_count
+    runs_removed = mongo.db.backtest_runs.delete_many({}).deleted_count
     inv = pg.get_investor_account(1)
     console.print(
         Panel(
             f"Ledger reset. Investor 1 starts with {inr(inv['wallet_balance'])} (journaled as opening capital).\n"
-            f"Removed {removed:,} decision records. Market-data datasets and strategy configs were kept.",
+            f"Removed {removed:,} decision records and {runs_removed:,} backtest run records. "
+            f"Market-data datasets, built-in and custom strategies were kept.",
             title="Reset",
             border_style="green",
         )
