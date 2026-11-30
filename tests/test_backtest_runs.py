@@ -18,15 +18,18 @@ from glassledger.storage.postgres import PostgresStorage
 Q = Decimal("0.0001")
 
 
-def make_dataset(n: int = 160, symbol: str | None = None) -> dict:
-    """Zig-zag prices that make rsi_v1 buy and sell several times."""
+def make_dataset(n: int = 160, symbol: str | None = None, start_up: bool = False) -> dict:
+    """Zig-zag prices that make rsi_v1 buy and sell several times (start_up: first leg rises, so RSI sells first)."""
     uid = uuid.uuid4().hex[:6]
     symbol = symbol or f"BT{uid.upper()}"
     name = f"bt_ds_{uid}"
     t0 = datetime(2025, 1, 2, 4, 0, tzinfo=timezone.utc)
     price, ticks = Decimal("100.00"), []
     for i in range(n):
-        price += Decimal("-1.50") if (i // 20) % 2 == 0 else Decimal("1.50")
+        down = (i // 20) % 2 == 0
+        if start_up:
+            down = not down
+        price += Decimal("-1.50") if down else Decimal("1.50")
         ticks.append(Tick(event_id=f"{name}_{i:04d}", symbol=symbol, price=price, volume=1000 + i,
                           timestamp=t0 + timedelta(minutes=15 * i)))
     MongoStorage().save_ticks(ticks, dataset_name=name)
