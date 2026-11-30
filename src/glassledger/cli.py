@@ -60,22 +60,32 @@ def inr(value) -> str:
 
 
 @app.command("portfolio")
-def portfolio(investor_id: int = typer.Option(1, "--investor", help="Investor ID")) -> None:
+def portfolio(
+    investor_id: int = typer.Option(1, "--investor", help="Investor ID (1 is the manual paper account)"),
+    run: Optional[str] = typer.Option(None, "--run", help="Show the account of this backtest run instead"),
+) -> None:
     """Shows cash, holdings, realized and unrealized P&L, and whether debits equal credits."""
     from decimal import Decimal
 
     pg = PostgresStorage()
+    label = f"investor {investor_id}"
+    if run:
+        doc = MongoStorage().get_backtest_run(run)
+        if not doc:
+            console.print(f"[bold red]No backtest run '{run}'.[/bold red]")
+            raise typer.Exit(1)
+        investor_id, label = doc["investor_id"], f"run {run} (investor {doc['investor_id']})"
     inv = pg.get_investor_account(investor_id)
     if not inv:
         console.print(f"[bold red]Investor {investor_id} not found.[/bold red]")
         raise typer.Exit(1)
     holdings = pg.get_holdings(investor_id)
     pnl = pg.get_pnl_summary(investor_id)
-    journal = pg.get_journal_summary()
+    journal = pg.get_journal_summary(investor_id)
     holdings_value = sum((Decimal(str(h["current_valuation"] or 0)) for h in holdings), Decimal("0"))
     cash = Decimal(str(inv["wallet_balance"]))
 
-    table = Table(title=f"Portfolio of investor {investor_id}")
+    table = Table(title=f"Portfolio of {label}")
     table.add_column("")
     table.add_column("", justify="right")
     table.add_row("Cash", inr(cash))
@@ -271,53 +281,169 @@ def dataset_import(
         raise typer.Exit(1)
 
 
+def _parse_params(items: list[str]) -> dict:
+    """--param KEY=VALUE pairs; whole numbers become ints, everything else stays text (exact decimals)."""
+    out = {}
+    for item in items or []:
+        if "=" not in item:
+            console.print(f"[bold red]Bad --param '{item}':[/bold red] use KEY=VALUE, e.g. --param period=21")
+            raise typer.Exit(2)
+        key, value = item.split("=", 1)
+        value = value.strip()
+        out[key.strip()] = int(value) if value.lstrip("-").isdigit() else value
+    return out
+
+
+def _pct(value) -> str:
+    from decimal import Decimal
+
+    if value is None:
+        return "n/a"
+    d = Decimal(str(value)).quantize(Decimal("0.01"))
+    return f"{'+' if d > 0 else ''}{d}%"
+
+
 @app.command("run")
 def run(
     dataset: str = typer.Option("baseline_ticks", "--dataset", "-d", help="Dataset name in MongoDB"),
-    strategy: str = typer.Option("rsi_v1", "--strategy", "-s", help="Strategy ID (e.g. rsi_v1, ma_v1)"),
-    run_id: str = typer.Option(..., "--run-id", "-r", help="Unique Run Identifier (e.g. run_001)"),
-    drop_seq: Optional[int] = typer.Option(None, "--drop-seq", help="Injected dropped tick sequence number for divergence test"),
-    broker: str = typer.Option("paper", "--broker", "-b", help="Broker adapter: 'paper' (default) or 'kite'"),
+    strategy: str = typer.Option("rsi_v1", "--strategy", "-s", help="Strategy id: rsi_v1, ma_v1 or a registered custom strategy"),
+    run_id: str = typer.Option(..., "--run-id", "-r", help="New, unique run id (e.g. rsi_p21)"),
+    param: list[str] = typer.Option(None, "--param", "-p", help="Strategy parameter override KEY=VALUE (repeatable)"),
+    capital: str = typer.Option("100000", "--capital", help="Starting capital of the run's own account (₹)"),
+    qty: int = typer.Option(10, "--qty", help="Shares per trade"),
+    drop_seq: Optional[int] = typer.Option(None, "--drop-seq", help="Skip this sequence number (for comparing runs)"),
+    broker: str = typer.Option("paper", "--broker", "-b", help="Broker adapter: 'paper' (default) or a fee-schedule stub"),
 ) -> None:
-    """Runs a strategy over a stored tick dataset and settles its trades in the ledger."""
+    """Backtests a strategy on a stored dataset, on its own account, and prints the results."""
+    from decimal import Decimal
+
+    from glassledger.analytics.backtest import run_metrics
+
+    parameters = _parse_params(param)
     console.print(
         Panel(
-            f"Run ID: [cyan]{run_id}[/cyan] | Strategy: [magenta]{strategy}[/magenta] | "
-            f"Dataset: [green]{dataset}[/green] | Broker: [yellow]{broker}[/yellow]"
-            + (f" | skipping sequence {drop_seq}" if drop_seq else ""),
-            title="Run",
+            f"Run [cyan]{run_id}[/cyan]: [magenta]{strategy}[/magenta] on [green]{dataset}[/green], "
+            f"capital {inr(capital)}, {qty} shares per trade"
+            + (f", parameters {parameters}" if parameters else "")
+            + (f", skipping sequence {drop_seq}" if drop_seq else ""),
+            title="Backtest",
             border_style="blue",
         )
     )
-
     try:
-        broker_adapter = get_broker(broker)
-        runner = Runner(broker=broker_adapter)
+        runner = Runner(broker=get_broker(broker))
         summary = runner.run_strategy(
-            dataset_name=dataset,
-            strategy_id=strategy,
-            run_id=run_id,
-            drop_seq=drop_seq,
+            dataset_name=dataset, strategy_id=strategy, run_id=run_id, drop_seq=drop_seq,
+            parameters=parameters, initial_capital=Decimal(capital), quantity=qty,
         )
-
-        # Summary Table
-        table = Table(title=f"Run summary: {run_id}")
-        table.add_column("")
-        table.add_column("", justify="right")
-        table.add_row("Ticks evaluated", f"{summary['ticks_evaluated']:,}")
-        table.add_row("Decisions logged (MongoDB)", f"{summary['decisions_logged']:,}")
-        table.add_row("Orders placed", f"{summary['orders_placed']:,}")
-        table.add_row("Fills settled", f"{summary['fills_settled']:,}")
-        table.add_row("Orders rejected", f"{summary.get('orders_rejected', 0):,}")
-        table.add_row("Cash balance", inr(summary["wallet_balance"]))
-        table.add_row("Reserved cash", inr(summary["reserved_cash"]))
-        table.add_row("Total debits", inr(summary["total_debit"]))
-        table.add_row("Total credits", inr(summary["total_credit"]))
-        console.print(table)
-        console.print("Run finished.")
+        m = run_metrics(runner.pg, runner.mongo, run_id)
     except Exception as e:
         console.print(f"[bold red]Run failed:[/bold red] {e}")
         raise typer.Exit(1)
+
+    table = Table(title=f"Run summary: {run_id}")
+    table.add_column("")
+    table.add_column("", justify="right")
+    table.add_row("Ticks evaluated", f"{summary['ticks_evaluated']:,}")
+    table.add_row("Decisions logged (MongoDB)", f"{summary['decisions_logged']:,}")
+    table.add_row("Orders placed", f"{summary['orders_placed']:,}")
+    table.add_row("Fills settled", f"{summary['fills_settled']:,}")
+    table.add_row("Orders rejected", f"{summary.get('orders_rejected', 0):,}")
+    table.add_row("Starting capital", inr(m["initial_capital"]))
+    table.add_row("Final equity", inr(m["final_equity"]))
+    table.add_row("Total return", _pct(m["total_return_pct"]))
+    table.add_row("Buy and hold", _pct(m["buy_and_hold_return_pct"]))
+    table.add_row("Max drawdown", _pct(m["max_drawdown_pct"]))
+    table.add_row("Win rate", _pct(m["win_rate_pct"]))
+    table.add_row("Cash balance", inr(summary["wallet_balance"]))
+    table.add_row("Total debits", inr(summary["total_debit"]))
+    table.add_row("Total credits", inr(summary["total_credit"]))
+    console.print(table)
+    console.print(f"Run finished. Details: glassledger report {run_id}")
+
+
+@app.command("runs")
+def runs() -> None:
+    """Lists backtest runs with their headline results, newest first."""
+    from glassledger.analytics.backtest import run_metrics
+
+    mongo = MongoStorage()
+    docs = mongo.list_backtest_runs()
+    if not docs:
+        console.print("No backtest runs yet. Start one with: glassledger run --run-id <id> ...")
+        return
+    pg = PostgresStorage()
+    table = Table(title="Backtest runs")
+    for col in ("Run", "Strategy", "Parameters", "Dataset", "Status", "Return", "Buy & hold", "Max DD", "Sharpe", "Fills", "Win rate"):
+        table.add_column(col, justify="left" if col in ("Run", "Strategy", "Parameters", "Dataset", "Status") else "right")
+    for d in docs:
+        try:
+            m = run_metrics(pg, mongo, d["run_id"])
+        except Exception:
+            m = {}
+        params = ", ".join(f"{k}={v}" for k, v in (d.get("parameters") or {}).items())
+        table.add_row(d["run_id"], d["strategy_id"], params, d["dataset_name"], d["status"].lower(),
+                      _pct(m.get("total_return_pct")), _pct(m.get("buy_and_hold_return_pct")),
+                      _pct(m.get("max_drawdown_pct")), str(m.get("sharpe_ratio") if m.get("sharpe_ratio") is not None else "n/a"),
+                      f"{m.get('fills', 0):,}", _pct(m.get("win_rate_pct")))
+    console.print(table)
+
+
+@app.command("report")
+def report(
+    run_id: str = typer.Argument(..., help="Backtest run id"),
+    trades: int = typer.Option(25, "--trades", help="How many orders to list (0 = all)"),
+) -> None:
+    """Shows one run in detail: configuration, results and its orders (with trace ids)."""
+    from glassledger.analytics.backtest import RunNotFound, run_metrics, run_trades
+
+    mongo, pg = MongoStorage(), PostgresStorage()
+    try:
+        m = run_metrics(pg, mongo, run_id)
+        rows = run_trades(pg, mongo, run_id)
+    except RunNotFound as e:
+        console.print(f"[bold red]{e}[/bold red]")
+        raise typer.Exit(1)
+    doc = mongo.get_backtest_run(run_id)
+
+    head = Table(title=f"Backtest {run_id}")
+    head.add_column("")
+    head.add_column("", justify="right")
+    head.add_row("Strategy", f"{m['strategy_id']} ({m['strategy_type']})")
+    head.add_row("Parameters", ", ".join(f"{k}={v}" for k, v in m["parameters"].items()) or "none")
+    head.add_row("Dataset", f"{m['dataset_name']} ({m['symbol']}, {m['bars']:,} bars)")
+    head.add_row("Test period", f"{(m['period_start'] or '')[:16]} to {(m['period_end'] or '')[:16]} (UTC)")
+    head.add_row("Status", doc["status"].lower() + (f": {doc['status_reason']}" if doc.get("status_reason") else ""))
+    head.add_row("Starting capital / shares per trade", f"{inr(m['initial_capital'])} / {doc['quantity_per_trade']}")
+    head.add_row("Final equity", inr(m["final_equity"]))
+    head.add_row("Total return", _pct(m["total_return_pct"]))
+    head.add_row("Buy and hold", _pct(m["buy_and_hold_return_pct"]))
+    head.add_row("Max drawdown", _pct(m["max_drawdown_pct"]))
+    head.add_row("Sharpe (daily, annualized)", str(m["sharpe_ratio"]) if m["sharpe_ratio"] is not None else "n/a")
+    head.add_row("Fills (buys / sells) / rejected", f"{m['fills']} ({m['buys']} / {m['sells']}) / {m['orders_rejected']}")
+    head.add_row("Win rate", _pct(m["win_rate_pct"]))
+    head.add_row("Realized P&L (before charges)", inr(m["realized_pnl"]))
+    head.add_row("Charges", inr(m["charges"]))
+    head.add_row("Unrealized P&L", inr(m["unrealized_pnl"]))
+    head.add_row("Time in the market", _pct(m["exposure_pct"]))
+    console.print(head)
+
+    shown = rows if trades == 0 else rows[:trades]
+    table = Table(title=f"Trades ({len(shown)} of {len(rows)} orders)")
+    for col in ("Seq", "Bar time (UTC)", "Side", "Status", "Qty", "Price", "Charges", "Realized", "Trace id / reason"):
+        table.add_column(col, justify="right" if col in ("Seq", "Qty", "Price", "Charges", "Realized") else "left")
+    for t in shown:
+        filled = t["status"] == "FILLED"
+        table.add_row(
+            str(t["seq"]), (t["bar_time"] or "")[:16].replace("T", " "), t["side"].capitalize(),
+            "Filled" if filled else "Rejected", str(t["quantity"]),
+            inr(t["fill_price"]) if filled else inr(t["signal_price"]),
+            inr(t["charges"]) if filled else "",
+            inr(t["realized_pnl"]) if t["realized_pnl"] is not None else "",
+            t["trace_entry_id"] if filled else (t["reason"] or ""),
+        )
+    console.print(table)
+    console.print(f"Trace any trade: glassledger trace <trace id>. Re-check the run: glassledger replay {run_id}")
 
 
 @app.command("replay")

@@ -68,6 +68,9 @@ class RunRequest(BaseModel):
     run_id: str
     drop_seq: Optional[int] = None
     broker: str = "paper"
+    parameters: dict[str, Any] = {}
+    initial_capital: str = "100000"
+    quantity: int = 10
 
 
 class ValidateStrategyRequest(BaseModel):
@@ -317,11 +320,46 @@ def inspect_databases() -> dict[str, Any]:
     }
 
 
+def _jsonable(value: Any) -> Any:
+    """JSON-safe copy: Decimal -> exact string (4 dp), float -> string, datetime -> ISO text."""
+    if isinstance(value, Decimal):
+        return str(value.quantize(Decimal("0.0001")))
+    if isinstance(value, float):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return value
+
+
+_METRICS_CACHE: dict[tuple, dict[str, Any]] = {}
+
+
+def _metrics_for(run_doc: dict[str, Any]) -> dict[str, Any]:
+    """Metrics are re-derived from the ledger; cached per (run, status, finish time) because runs are immutable once finished."""
+    from glassledger.analytics.backtest import run_metrics
+
+    key = (run_doc["run_id"], run_doc.get("status"), str(run_doc.get("finished_at")))
+    if run_doc.get("status") == "RUNNING" or key not in _METRICS_CACHE:
+        _METRICS_CACHE[key] = run_metrics(get_pg(), mongo, run_doc["run_id"])
+    return _METRICS_CACHE[key]
+
+
+def _run_or_404(run_id: str) -> dict[str, Any]:
+    doc = mongo.get_backtest_run(run_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail=f"No backtest run '{run_id}'.")
+    return doc
+
+
 @app.post("/api/run")
 def execute_run(req: RunRequest) -> dict[str, Any]:
+    """Runs a backtest (own account, given parameters, capital and shares per trade) and returns its summary and metrics."""
     active_pg = get_pg()
-    broker_adapter = get_broker(req.broker)
-    runner = Runner(pg_storage=active_pg, mongo_storage=mongo, broker=broker_adapter)
+    runner = Runner(pg_storage=active_pg, mongo_storage=mongo, broker=get_broker(req.broker))
     try:
         summary = runner.run_strategy(
             dataset_name=req.dataset,
@@ -329,10 +367,92 @@ def execute_run(req: RunRequest) -> dict[str, Any]:
             run_id=req.run_id,
             drop_seq=req.drop_seq,
             show_progress=False,
+            parameters=req.parameters,
+            initial_capital=Decimal(req.initial_capital),
+            quantity=req.quantity,
         )
-        return summary
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+    summary["status"] = "COMPLETED"
+    summary["metrics"] = _metrics_for(_run_or_404(req.run_id))
+    return _jsonable(summary)
+
+
+@app.get("/api/datasets")
+def list_datasets() -> list[dict[str, Any]]:
+    """Tick datasets available for backtesting: name, number of ticks, symbols and time range."""
+    coll = mongo.db.price_history
+    rows: dict[str, dict[str, Any]] = {}
+    if hasattr(coll, "aggregate"):
+        for r in coll.aggregate([{"$group": {"_id": "$dataset_name", "ticks": {"$sum": 1},
+                                             "symbols": {"$addToSet": "$symbol"},
+                                             "first": {"$min": "$ts"}, "last": {"$max": "$ts"}}}]):
+            rows[str(r["_id"])] = {"ticks": r["ticks"], "symbols": sorted(r["symbols"]), "first": r["first"], "last": r["last"]}
+    else:  # SQLite fallback collection has no aggregation pipeline
+        for d in coll.find({}):
+            r = rows.setdefault(str(d.get("dataset_name")), {"ticks": 0, "symbols": set(), "first": d["ts"], "last": d["ts"]})
+            r["ticks"] += 1
+            r["symbols"].add(d["symbol"])
+            r["first"], r["last"] = min(r["first"], d["ts"]), max(r["last"], d["ts"])
+        for r in rows.values():
+            r["symbols"] = sorted(r["symbols"])
+    return _jsonable([{"dataset_name": k, **v} for k, v in sorted(rows.items())])
+
+
+@app.get("/api/runs")
+def list_runs() -> list[dict[str, Any]]:
+    """Every backtest run with its configuration and headline metrics, newest first."""
+    out = []
+    for doc in mongo.list_backtest_runs():
+        row = {k: doc.get(k) for k in ("run_id", "strategy_id", "strategy_type", "dataset_name", "symbol", "status",
+                                        "status_reason", "parameters", "initial_capital", "quantity_per_trade",
+                                        "started_at", "finished_at", "drop_seq")}
+        try:
+            m = _metrics_for(doc)
+            for k in ("final_equity", "total_return_pct", "buy_and_hold_return_pct", "max_drawdown_pct",
+                      "sharpe_ratio", "fills", "orders_rejected", "win_rate_pct", "realized_pnl", "charges", "bars"):
+                row[k] = m.get(k)
+        except Exception as e:  # a failed run may have too little data for metrics
+            row["metrics_error"] = str(e)
+        out.append(row)
+    return _jsonable(out)
+
+
+@app.get("/api/runs/{run_id}")
+def get_run_detail(run_id: str) -> dict[str, Any]:
+    doc = _run_or_404(run_id)
+    return _jsonable({"run": doc, "metrics": _metrics_for(doc)})
+
+
+@app.get("/api/runs/{run_id}/equity")
+def get_run_equity(run_id: str, max_points: int = Query(1500, ge=10, le=20000)) -> dict[str, Any]:
+    """Equity curve; long runs are thinned for charting, but every bar with an order and the last bar are kept."""
+    from glassledger.analytics.backtest import run_equity
+
+    _run_or_404(run_id)
+    curve = run_equity(get_pg(), mongo, run_id)
+    step = max(1, len(curve) // max_points)
+    kept = [p for i, p in enumerate(curve) if i % step == 0 or p["signal"] in ("BUY", "SELL") or i == len(curve) - 1]
+    return _jsonable({"total_points": len(curve), "step": step, "points": kept})
+
+
+@app.get("/api/runs/{run_id}/trades")
+def get_run_trades(run_id: str) -> list[dict[str, Any]]:
+    from glassledger.analytics.backtest import run_trades
+
+    _run_or_404(run_id)
+    return _jsonable(run_trades(get_pg(), mongo, run_id))
+
+
+@app.get("/api/runs/{run_id}/replay")
+def get_run_replay(run_id: str) -> dict[str, Any]:
+    """Re-evaluates every decision of the run and compares it with the log."""
+    from glassledger.diagnostics.replay import verify_replay
+
+    _run_or_404(run_id)
+    result = verify_replay(mongo, run_id)
+    result["mismatches"] = result.get("mismatches", [])[:20]
+    return _jsonable(result)
 
 
 @app.get("/api/market-data/live")
