@@ -28,11 +28,14 @@ For each bar of the dataset, in order:
 - every order, with a **Trace** link;
 - a **Replay check**, a **Consistency check** and **Compare** with another run.
 
+**Period:** the **From** and **To** fields (pre-filled with what the dataset covers) limit the run to bars whose IST trading date lies in that range, both ends included. Leave either empty for an open-ended period. Buy and hold and every other number cover the chosen period only. A period with no bars is refused with the dataset's actual coverage.
+
 A direct link opens a run: `http://127.0.0.1:8000/?tab=backtests&run=<run_id>`.
 
 **CLI:**
 ```powershell
 glassledger run --dataset reliance_2025_15m --strategy rsi_v1 --run-id rsi_p21 --param period=21 --capital 100000 --qty 10
+glassledger run --dataset reliance_2025_15m --strategy rsi_v1 --run-id rsi_q2 --from 2025-04-01 --to 2025-06-30
 glassledger runs                         # all runs with return, buy and hold, drawdown, Sharpe, win rate
 glassledger report rsi_p21               # one run: configuration, results, every order with its trace id
 glassledger trace <trace id>             # one trade back to its decision and bar
@@ -80,5 +83,6 @@ The code's SHA-256 fingerprint is stored with every run, and **Replay check** re
 ## Limits to keep in mind
 - **Fills:** an order is filled at the signal bar's close (minus slippage on sells, plus on buys). Filling at the next bar's open would be stricter.
 - **Sizing:** a fixed number of shares per trade; long only; no position sizing.
+- **Indicators start fresh at the period's first bar.** A run from 1 April does not see March's bars, so RSI(14) needs 14 bars to warm up, as at the start of a dataset.
 - **One symbol per run.** Datasets with several symbols are refused.
 - **Speed:** every bar is written to both databases. That's good for audit, but slow for sweeping thousands of parameter combinations.

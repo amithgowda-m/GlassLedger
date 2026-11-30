@@ -313,6 +313,8 @@ def run(
     param: list[str] = typer.Option(None, "--param", "-p", help="Strategy parameter override KEY=VALUE (repeatable)"),
     capital: str = typer.Option("100000", "--capital", help="Starting capital of the run's own account (₹)"),
     qty: int = typer.Option(10, "--qty", help="Shares per trade"),
+    from_date: Optional[str] = typer.Option(None, "--from", help="First trading date (IST) to backtest, YYYY-MM-DD"),
+    to_date: Optional[str] = typer.Option(None, "--to", help="Last trading date (IST) to backtest, YYYY-MM-DD"),
     drop_seq: Optional[int] = typer.Option(None, "--drop-seq", help="Skip this sequence number (for comparing runs)"),
     broker: str = typer.Option("paper", "--broker", "-b", help="Broker adapter: 'paper' (default) or a fee-schedule stub"),
 ) -> None:
@@ -326,6 +328,7 @@ def run(
         Panel(
             f"Run [cyan]{run_id}[/cyan]: [magenta]{strategy}[/magenta] on [green]{dataset}[/green], "
             f"capital {inr(capital)}, {qty} shares per trade"
+            + (f", period {from_date or 'start'} to {to_date or 'end'}" if (from_date or to_date) else "")
             + (f", parameters {parameters}" if parameters else "")
             + (f", skipping sequence {drop_seq}" if drop_seq else ""),
             title="Backtest",
@@ -337,6 +340,7 @@ def run(
         summary = runner.run_strategy(
             dataset_name=dataset, strategy_id=strategy, run_id=run_id, drop_seq=drop_seq,
             parameters=parameters, initial_capital=Decimal(capital), quantity=qty,
+            start_date=from_date, end_date=to_date,
         )
         m = run_metrics(runner.pg, runner.mongo, run_id)
     except Exception as e:
@@ -415,6 +419,8 @@ def report(
     head.add_row("Parameters", ", ".join(f"{k}={v}" for k, v in m["parameters"].items()) or "none")
     head.add_row("Dataset", f"{m['dataset_name']} ({m['symbol']}, {m['bars']:,} bars)")
     head.add_row("Test period", f"{(m['period_start'] or '')[:16]} to {(m['period_end'] or '')[:16]} (UTC)")
+    if doc.get("start_date") or doc.get("end_date"):
+        head.add_row("Requested period", f"{doc.get('start_date') or 'start'} to {doc.get('end_date') or 'end'} (IST trading dates)")
     head.add_row("Status", doc["status"].lower() + (f": {doc['status_reason']}" if doc.get("status_reason") else ""))
     head.add_row("Starting capital / shares per trade", f"{inr(m['initial_capital'])} / {doc['quantity_per_trade']}")
     head.add_row("Final equity", inr(m["final_equity"]))

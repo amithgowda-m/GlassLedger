@@ -71,6 +71,8 @@ class RunRequest(BaseModel):
     parameters: dict[str, Any] = {}
     initial_capital: str = "100000"
     quantity: int = 10
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
 
 
 class ValidateStrategyRequest(BaseModel):
@@ -370,12 +372,20 @@ def execute_run(req: RunRequest) -> dict[str, Any]:
             parameters=req.parameters,
             initial_capital=Decimal(req.initial_capital),
             quantity=req.quantity,
+            start_date=req.start_date or None,
+            end_date=req.end_date or None,
         )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
     summary["status"] = "COMPLETED"
     summary["metrics"] = _metrics_for(_run_or_404(req.run_id))
     return _jsonable(summary)
+
+
+def _as_dt(ts: Any) -> datetime:
+    if isinstance(ts, datetime):
+        return ts
+    return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
 
 
 @app.get("/api/datasets")
@@ -396,6 +406,10 @@ def list_datasets() -> list[dict[str, Any]]:
             r["first"], r["last"] = min(r["first"], d["ts"]), max(r["last"], d["ts"])
         for r in rows.values():
             r["symbols"] = sorted(r["symbols"])
+    from glassledger.engine.runner import ist_date
+    for r in rows.values():  # trading dates (IST) the dataset covers, for the period fields
+        r["first_date"] = ist_date(_as_dt(r["first"])).isoformat() if r.get("first") is not None else None
+        r["last_date"] = ist_date(_as_dt(r["last"])).isoformat() if r.get("last") is not None else None
     return _jsonable([{"dataset_name": k, **v} for k, v in sorted(rows.items())])
 
 
@@ -406,7 +420,7 @@ def list_runs() -> list[dict[str, Any]]:
     for doc in mongo.list_backtest_runs():
         row = {k: doc.get(k) for k in ("run_id", "strategy_id", "strategy_type", "dataset_name", "symbol", "status",
                                         "status_reason", "parameters", "initial_capital", "quantity_per_trade",
-                                        "started_at", "finished_at", "drop_seq")}
+                                        "start_date", "end_date", "started_at", "finished_at", "drop_seq")}
         try:
             m = _metrics_for(doc)
             for k in ("final_equity", "total_return_pct", "buy_and_hold_return_pct", "max_drawdown_pct",

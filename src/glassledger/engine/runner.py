@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 from pathlib import Path
@@ -59,6 +59,39 @@ def resolve_strategy(mongo: MongoStorage, strategy_id: str) -> tuple[BaseStrateg
     return get_strategy(strategy_type), strategy_type, dict(params), f"builtin:{strategy_type}"
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _parse_day(value: Optional[str], label: str) -> Optional[date]:
+    if value in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        raise ValueError(f"{label} '{value}' must be a date in YYYY-MM-DD format.")
+
+
+def ist_date(ts: datetime) -> date:
+    """Trading date (IST) of a tick timestamp; naive timestamps are UTC."""
+    return (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)).astimezone(IST).date()
+
+
+def filter_period(ticks: list[Tick], dataset_name: str, start_date: Optional[str], end_date: Optional[str]) -> list[Tick]:
+    """Keeps ticks whose IST trading date lies in [start_date, end_date]; either end may be open."""
+    start, end = _parse_day(start_date, "From (start date)"), _parse_day(end_date, "To (end date)")
+    if start and end and start > end:
+        raise ValueError(f"The start date {start} is after the end date {end}.")
+    if not start and not end:
+        return ticks
+    kept = [t for t in ticks if (not start or ist_date(t.timestamp) >= start) and (not end or ist_date(t.timestamp) <= end)]
+    if not kept:
+        first, last = min(ist_date(t.timestamp) for t in ticks), max(ist_date(t.timestamp) for t in ticks)
+        raise ValueError(
+            f"No bars between {start or 'the start'} and {end or 'the end'}: dataset '{dataset_name}' covers {first} to {last}."
+        )
+    return kept
+
+
 class Runner:
     def __init__(
         self,
@@ -97,6 +130,8 @@ class Runner:
         parameters: Optional[dict[str, Any]] = None,
         initial_capital: Decimal = DEFAULT_CAPITAL,
         quantity: int = DEFAULT_QUANTITY,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
     ) -> dict[str, Any]:
         """
         Runs a strategy over a stored tick dataset as one backtest:
@@ -118,7 +153,8 @@ class Runner:
         strategy, strategy_type, base_params, fingerprint = resolve_strategy(self.mongo, strategy_id)
         run_parameters = {**base_params, **(parameters or {})}
 
-        ticks = self._load_ticks(dataset_name)
+        _parse_day(start_date, "From (start date)"), _parse_day(end_date, "To (end date)")
+        ticks = filter_period(self._load_ticks(dataset_name), dataset_name, start_date, end_date)
         symbols = sorted({t.symbol for t in ticks})
         if len(symbols) != 1:
             raise ValueError(
@@ -138,6 +174,8 @@ class Runner:
             "strategy_fingerprint": fingerprint,
             "parameters": run_parameters,
             "dataset_name": dataset_name,
+            "start_date": start_date or None,
+            "end_date": end_date or None,
             "symbol": symbols[0],
             "initial_capital": initial_capital,
             "quantity_per_trade": quantity,

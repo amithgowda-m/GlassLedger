@@ -457,7 +457,9 @@
         <div class="form-grid">
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Run ID (must be new)</label><input id="btRunId" /></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Strategy</label><select id="btStrategy" onchange="onStrategyChange()"></select></div>
-          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Dataset</label><select id="btDataset"></select></div>
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">Dataset</label><select id="btDataset" onchange="onDatasetChange()"></select></div>
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">From (trading date)</label><input id="btFrom" type="date" /></div>
+          <div class="form-group"><label class="muted" style="font-size:0.8rem;">To (trading date)</label><input id="btTo" type="date" /></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Starting capital (₹)</label><input id="btCapital" type="number" value="100000" min="1" /></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Shares per trade</label><input id="btQty" type="number" value="10" min="1" /></div>
         </div>
@@ -481,8 +483,8 @@
         </div>
         <div style="overflow-x:auto;">
           <table id="runsTable">
-            <thead><tr><th>Run</th><th>Strategy</th><th>Parameters</th><th>Dataset</th><th>Status</th><th>Return</th><th>Buy &amp; hold</th><th>Max drawdown</th><th>Sharpe</th><th>Fills</th><th>Win rate</th></tr></thead>
-            <tbody><tr><td colspan="11" class="muted" style="text-align:center; padding:2rem;">Loading runs…</td></tr></tbody>
+            <thead><tr><th>Run</th><th>Strategy</th><th>Parameters</th><th>Dataset</th><th>Period</th><th>Status</th><th>Return</th><th>Buy &amp; hold</th><th>Max drawdown</th><th>Sharpe</th><th>Fills</th><th>Win rate</th></tr></thead>
+            <tbody><tr><td colspan="12" class="muted" style="text-align:center; padding:2rem;">Loading runs…</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -1658,6 +1660,8 @@ class MeanReversion(BaseStrategy):
             `<option value="${esc(d.dataset_name)}">${esc(d.dataset_name)} (${esc(d.symbols.join(', '))}, ${d.ticks.toLocaleString('en-IN')} ticks)</option>`).join('');
           const preferred = datasets.find(d => d.dataset_name === 'reliance_2025_15m');
           if (preferred) document.getElementById('btDataset').value = preferred.dataset_name;
+          btDatasets = datasets;
+          onDatasetChange();
           onStrategyChange();
           btLoaded = true;
         } catch (err) {
@@ -1665,6 +1669,16 @@ class MeanReversion(BaseStrategy):
         }
       }
       loadRuns();
+    }
+
+    let btDatasets = [];
+    function onDatasetChange() {
+      // Pre-fill the period with what the chosen dataset covers; narrow it to backtest a sub-period.
+      const d = btDatasets.find(x => x.dataset_name === document.getElementById('btDataset').value);
+      for (const [id, v] of [['btFrom', d && d.first_date], ['btTo', d && d.last_date]]) {
+        const el = document.getElementById(id);
+        el.min = (d && d.first_date) || ''; el.max = (d && d.last_date) || ''; el.value = v || '';
+      }
     }
 
     function onStrategyChange() {
@@ -1691,6 +1705,8 @@ class MeanReversion(BaseStrategy):
         initial_capital: document.getElementById('btCapital').value || '100000',
         quantity: parseInt(document.getElementById('btQty').value || '10', 10),
         parameters: params,
+        start_date: document.getElementById('btFrom').value || null,
+        end_date: document.getElementById('btTo').value || null,
       };
       if (!body.run_id) { fb.innerHTML = '<span class="neg">Enter a run ID.</span>'; return; }
       fb.innerText = 'Running… every bar is evaluated, logged and settled, so a year of 15-minute data takes a little while.';
@@ -1712,7 +1728,7 @@ class MeanReversion(BaseStrategy):
       try {
         const runs = await fetch('/api/runs').then(r => r.json());
         if (!runs.length) {
-          tbody.innerHTML = '<tr><td colspan="11" class="muted" style="text-align:center; padding:2rem;">No backtests yet. Start one above.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="12" class="muted" style="text-align:center; padding:2rem;">No backtests yet. Start one above.</td></tr>';
           return;
         }
         tbody.innerHTML = runs.map(r => `
@@ -1721,6 +1737,7 @@ class MeanReversion(BaseStrategy):
             <td>${esc(r.strategy_id)}</td>
             <td class="muted" style="font-size:0.8rem;">${esc(paramText(r.parameters))}</td>
             <td>${esc(r.dataset_name)}</td>
+            <td class="muted" style="font-size:0.8rem; white-space:nowrap;">${r.start_date || r.end_date ? `${esc(r.start_date || 'start')} to ${esc(r.end_date || 'end')}` : 'whole dataset'}</td>
             <td>${r.status === 'COMPLETED' ? 'Completed' : `<span class="neg">${esc(r.status.toLowerCase())}</span>`}</td>
             <td>${pct(r.total_return_pct)}</td>
             <td>${pct(r.buy_and_hold_return_pct)}</td>
