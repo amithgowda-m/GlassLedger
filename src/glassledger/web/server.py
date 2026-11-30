@@ -22,11 +22,7 @@ from glassledger.domain.models import DecisionSnapshot, OrderIntent, OrderSide, 
 from glassledger.engine.broker import KiteBroker, PaperBroker, get_broker
 from glassledger.engine.portfolio import PortfolioManager
 from glassledger.engine.runner import Runner
-from glassledger.engine.strategy_loader import (
-    load_strategy_from_source,
-    smoke_test_purity,
-    validate_strategy_source,
-)
+from glassledger.engine.strategy_loader import check_strategy
 from glassledger.storage.mongo import MongoStorage
 from glassledger.storage.postgres import PostgresStorage
 
@@ -78,6 +74,7 @@ class RunRequest(BaseModel):
 class ValidateStrategyRequest(BaseModel):
     code: str
     class_name: str = "CustomStrategy"
+    parameters: dict[str, Any] = {}
 
 
 class SubmitStrategyRequest(BaseModel):
@@ -723,33 +720,11 @@ def execute_virtual_trade(req: TradeExecuteRequest) -> dict[str, Any]:
 @app.post("/api/strategy/validate")
 def validate_custom_strategy(req: ValidateStrategyRequest) -> dict[str, Any]:
     """
-    Tier 2 User-Submitted Strategy Static Analysis & Purity Smoke Test.
+    Checks pasted strategy code: repairs common paste damage (reported in `corrections`, corrected code in
+    `code`), applies the safety rules and test-runs it with the given default parameters.
+    Errors carry the line number and a hint.
     """
-    violations = validate_strategy_source(req.code)
-    if violations:
-        return {
-            "valid": False,
-            "stage": "AST_SECURITY_CHECK",
-            "violations": violations,
-            "message": f"Rejected by AST Security Checker: {len(violations)} violation(s) found.",
-        }
-
-    try:
-        instance = load_strategy_from_source(req.code, req.class_name)
-    except Exception as e:
-        return {
-            "valid": False,
-            "stage": "PURITY_SMOKE_TEST",
-            "violations": [str(e)],
-            "message": f"Compilation or Purity Smoke Test failed: {e}",
-        }
-
-    return {
-        "valid": True,
-        "stage": "PASSED_ALL_INVARIANTS",
-        "violations": [],
-        "message": "AST security boundaries and FR-7 determinism smoke test verified successfully.",
-    }
+    return check_strategy(req.code, req.class_name, req.parameters)
 
 
 RESERVED_STRATEGY_IDS = {"rsi_v1", "ma_v1"}
@@ -766,9 +741,10 @@ def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Strategy id must be 2-40 characters: lowercase letters, digits and underscores, starting with a letter.")
     if req.strategy_id in RESERVED_STRATEGY_IDS or mongo.get_strategy(req.strategy_id):
         raise HTTPException(status_code=400, detail=f"'{req.strategy_id}' is a built-in strategy id; choose another.")
-    val = validate_custom_strategy(ValidateStrategyRequest(code=req.code, class_name=req.class_name))
+    val = check_strategy(req.code, req.class_name, dict(req.default_parameters))
     if not val["valid"]:
-        raise HTTPException(status_code=400, detail=f"{val['message']} {'; '.join(val['violations'])}")
+        raise HTTPException(status_code=400, detail=val["message"])
+    code, class_name = val["code"], val["class_name"]  # stored as corrected, so backtests run exactly this
 
     from glassledger.engine.runner import code_fingerprint
 
@@ -777,10 +753,10 @@ def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
     mongo.save_custom_strategy({
         "strategy_id": req.strategy_id,
         "name": req.name,
-        "class_name": req.class_name,
-        "source_code": req.code,
+        "class_name": class_name,
+        "source_code": code,
         "parameters": dict(req.default_parameters),
-        "fingerprint": code_fingerprint(req.code),
+        "fingerprint": code_fingerprint(code),
         "created_at": previous["created_at"] if previous else now,
         "updated_at": now,
     })
@@ -788,7 +764,10 @@ def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
         "status": "REGISTERED",
         "strategy_id": req.strategy_id,
         "name": req.name,
-        "fingerprint": code_fingerprint(req.code),
+        "class_name": class_name,
+        "fingerprint": code_fingerprint(code),
+        "corrections": val["corrections"],
+        "code": code,
         "replaced_previous_version": previous is not None,
     }
 

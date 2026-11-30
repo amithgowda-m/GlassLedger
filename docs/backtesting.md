@@ -63,10 +63,18 @@ class MyStrategy(BaseStrategy):
         return new_state, signal, indicators
 ```
 
-Rules checked before registration:
-- imports are limited to `decimal`, `math`, `typing` and the two GlassLedger contracts above;
-- no file, network or clock access;
-- the same input must give the same output.
+Rules for strategy code (also shown on the Strategies tab under **Rules for strategy code**):
+1. One class that inherits `BaseStrategy` and defines `evaluate(self, state, event, params)`. If the class name field doesn't match and the code has exactly one strategy class, that class is used.
+2. `evaluate` returns three values: `new_state` (a dict), the signal (`Signal.BUY`, `SELL`, `HOLD`, or `None` for hold) and a dict of indicator values.
+3. On the first bar `state` is `{}`: use `state.get("prices", [])`.
+4. Parameters come from the default parameters (JSON); read them with `params.get("lookback", 20)` and convert with `int(...)` or `Decimal(str(...))`.
+5. `event.price` is a `Decimal`: write `Decimal("0.98")`, never `0.98`.
+6. Imports: `decimal`, `math`, `typing`, `__future__` and the two GlassLedger contracts above. Helper functions and constants above the class are fine.
+7. No file, network, OS or clock access and no random numbers (the bar's own time, `event.timestamp`, is fine). Keep memory in `new_state`, not in class variables.
+
+How the check works: the code is test-run on 50 synthetic 15-minute bars with your default parameters, twice from an empty state, and both runs must match. Errors show the line number and a hint (Decimal vs float, a missing parameter or state key, a wrong return value).
+
+**Paste repair:** code that doesn't compile is repaired for curly quotes, non-breaking or zero-width spaces, typographic minus signs, tabs, Markdown code fences and shared indentation. Each correction is listed, the editor shows the corrected code, and that corrected code is what's registered and run. Code that already compiles is never changed.
 
 The code's SHA-256 fingerprint is stored with every run, and **Replay check** reports if the code changed after the run.
 

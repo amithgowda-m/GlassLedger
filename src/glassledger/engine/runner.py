@@ -47,7 +47,7 @@ def resolve_strategy(mongo: MongoStorage, strategy_id: str) -> tuple[BaseStrateg
 
     custom = mongo.get_custom_strategy(strategy_id)
     if custom:
-        instance = load_strategy_from_source(custom["source_code"], custom["class_name"])
+        instance = load_strategy_from_source(custom["source_code"], custom["class_name"], custom.get("parameters") or {})
         return instance, "CUSTOM", dict(custom.get("parameters") or {}), code_fingerprint(custom["source_code"])
     doc = mongo.get_strategy(strategy_id)
     if doc:

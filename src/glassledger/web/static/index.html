@@ -655,9 +655,20 @@
           </div>
           
         </div>
-        <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:1.25rem; line-height:1.6;">
-          A strategy is a Python class. Before it is registered, its syntax tree is inspected and network or file access is rejected (<code style="color:var(--accent-rose);">os</code>, <code style="color:var(--accent-rose);">socket</code>, <code style="color:var(--accent-rose);">open</code>) and non-deterministic clocks (<code style="color:var(--accent-rose);">datetime.now</code>), then executes a purity smoke test.
-        </p>
+        <details style="margin-bottom:1.25rem; font-size:0.85rem; line-height:1.6;">
+          <summary style="cursor:pointer; font-weight:600;">Rules for strategy code</summary>
+          <ol style="margin:0.5rem 0 0 1.25rem; color:var(--text-main);">
+            <li>One class that inherits <code>BaseStrategy</code>, with <code>def evaluate(self, state, event, params):</code>. The class name field must match it (if there is only one strategy class, it is picked automatically).</li>
+            <li><code>evaluate</code> returns three values: <code>return new_state, signal, snapshot</code>. <code>new_state</code> is a dict (what to remember for the next bar), <code>signal</code> is <code>Signal.BUY</code>, <code>Signal.SELL</code> or <code>Signal.HOLD</code>, and <code>snapshot</code> is a dict of indicator values for the log (strings or Decimals).</li>
+            <li>On the first bar <code>state</code> is empty <code>{}</code>: read it with <code>state.get("prices", [])</code>.</li>
+            <li>Parameters come from <strong>Default parameters (JSON)</strong>. Read them with <code>params.get("lookback", 20)</code> and convert them: <code>int(...)</code>, <code>Decimal(str(...))</code>.</li>
+            <li><code>event.price</code> is a <code>Decimal</code>. Never mix it with float numbers: write <code>Decimal("0.98")</code>, not <code>0.98</code>.</li>
+            <li>A bar has <code>event.price</code>, <code>event.volume</code>, <code>event.timestamp</code> (UTC, so 03:45 UTC is 09:15 IST) and <code>event.symbol</code>.</li>
+            <li>Allowed imports: <code>decimal</code>, <code>math</code>, <code>typing</code>, <code>__future__</code>, <code>glassledger.domain.models</code>, <code>glassledger.domain.strategies.base</code>. Helper functions and constants above the class are fine.</li>
+            <li>Not allowed: files, network or OS access (<code>os</code>, <code>open</code>, <code>eval</code>, <code>getattr</code>), the clock (<code>datetime.now</code>, <code>time.time</code>) and random numbers. The same bars must always give the same signals, so keep memory in <code>new_state</code>, not in class variables.</li>
+          </ol>
+          <p class="muted" style="margin-top:0.5rem;">Pasted code is repaired automatically for curly quotes, non-breaking spaces, tabs, Markdown code fences and shared indentation. Each correction is listed and the editor then shows the corrected code.</p>
+        </details>
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
           <div class="form-group">
@@ -1199,67 +1210,79 @@ class MeanReversion(BaseStrategy):
     }
 
     // Strategy Studio
-    async function validateCustomStrategy() {
-      const code = document.getElementById('stratCode').value;
-      const className = document.getElementById('stratClass').value.trim();
-      const fb = document.getElementById('studioFeedback');
-      fb.innerHTML = '<div style="color:var(--accent-cyan);">Checking code…</div>';
+    function strategyForm() {
+      let params = {};
+      const raw = document.getElementById('stratParams').value || '{}';
+      try { params = JSON.parse(raw); } catch (err) { return { error: 'Default parameters must be valid JSON, for example {"lookback": 20, "band_pct": "1.5"}.' }; }
+      return {
+        code: document.getElementById('stratCode').value,
+        className: document.getElementById('stratClass').value.trim() || 'CustomStrategy',
+        stratId: document.getElementById('stratId').value.trim(),
+        params,
+      };
+    }
 
+    function applyCorrections(data) {
+      // Put the corrected code and the class name actually used back in the form: what you see is what runs.
+      if (data.code && data.corrections && data.corrections.length) document.getElementById('stratCode').value = data.code;
+      if (data.class_name) document.getElementById('stratClass').value = data.class_name;
+      if (!data.corrections || !data.corrections.length) return '';
+      return `<div style="margin-top:0.6rem; font-size:0.82rem;"><strong>Corrected automatically:</strong>
+        <ul style="margin:0.3rem 0 0 1.25rem;">${data.corrections.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
+    }
+
+    function strategyBox(ok, title, body) {
+      const colour = ok ? 'var(--accent-green)' : 'var(--accent-rose)';
+      const bg = ok ? 'rgba(30, 123, 74, 0.10)' : 'rgba(179, 38, 30, 0.08)';
+      return `<div style="background:${bg}; border:1px solid ${colour}; padding:1rem; border-radius:8px;">
+        <h4 style="color:${colour};">${esc(title)}</h4>${body}</div>`;
+    }
+
+    function strategyMessage(text) {
+      return `<pre style="white-space:pre-wrap; font-family:var(--font-mono); font-size:0.8rem; margin-top:0.5rem; color:var(--text-main);">${esc(text)}</pre>`;
+    }
+
+    async function validateCustomStrategy() {
+      const fb = document.getElementById('studioFeedback');
+      const f = strategyForm();
+      if (f.error) { fb.innerHTML = strategyBox(false, 'Check the parameters', strategyMessage(f.error)); return; }
+      fb.innerHTML = '<div class="muted">Checking code…</div>';
       try {
         const res = await fetch('/api/strategy/validate', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ code, class_name: className }),
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ code: f.code, class_name: f.className, parameters: f.params }),
         });
         const data = await res.json();
-        if (data.valid) {
-          fb.innerHTML = `
-            <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
-              <h4 style="color:var(--accent-green);">Code check passed</h4>
-              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.message}</p>
-            </div>
-          `;
-        } else {
-          let violList = (data.violations || []).map(v => `<li>${v}</li>`).join('');
-          fb.innerHTML = `
-            <div style="background:rgba(179, 38, 30, 0.15); border:1px solid var(--accent-rose); padding:1rem; border-radius:8px;">
-              <h4 style="color:var(--accent-rose);">Rejected at ${data.stage}</h4>
-              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.message}</p>
-              <ul style="color:var(--accent-rose); font-size:0.8rem; margin-top:0.5rem; padding-left:1.5rem;">${violList}</ul>
-            </div>
-          `;
-        }
+        const fixes = applyCorrections(data);
+        fb.innerHTML = data.valid
+          ? strategyBox(true, 'Code check passed', strategyMessage(data.message) + fixes)
+          : strategyBox(false, 'Code needs a fix', (data.violations || [data.message]).map(strategyMessage).join('') + fixes);
       } catch (err) {
-        fb.innerHTML = `<div style="color:var(--accent-rose);">Validation error: ${err}</div>`;
+        fb.innerHTML = strategyBox(false, 'Check failed', strategyMessage(String(err)));
       }
     }
 
     async function submitCustomStrategy() {
-      const code = document.getElementById('stratCode').value;
-      const className = document.getElementById('stratClass').value.trim();
-      const stratId = document.getElementById('stratId').value.trim();
       const fb = document.getElementById('studioFeedback');
-
+      const f = strategyForm();
+      if (f.error) { fb.innerHTML = strategyBox(false, 'Check the parameters', strategyMessage(f.error)); return; }
       try {
         const res = await fetch('/api/strategy/submit', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ strategy_id: stratId, name: className, class_name: className, code,
-                                 default_parameters: JSON.parse(document.getElementById('stratParams').value || '{}') }),
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ strategy_id: f.stratId, name: f.className, class_name: f.className, code: f.code, default_parameters: f.params }),
         });
         const data = await res.json();
         if (res.ok) {
-          fb.innerHTML = `
-            <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
-              <h4 style="color:var(--accent-green);">Strategy registered</h4>
-              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.strategy_id} is saved. <a href="#" onclick="switchTab('backtests'); return false;">Backtest it from the Backtests tab.</a></p>
-            </div>
-          `;
+          const fixes = applyCorrections(data);
+          btLoaded = false;  // the Backtests strategy list reloads and includes the new strategy
+          fb.innerHTML = strategyBox(true, 'Strategy registered',
+            `<p style="font-size:0.85rem; margin-top:0.4rem;">${esc(data.strategy_id)} (class ${esc(data.class_name)}) is saved.
+             <a href="#" onclick="switchTab('backtests'); return false;">Backtest it from the Backtests tab.</a></p>` + fixes);
         } else {
-          fb.innerHTML = `<div style="color:var(--accent-rose);">Error: ${data.detail}</div>`;
+          fb.innerHTML = strategyBox(false, 'Not registered', strategyMessage(data.detail));
         }
       } catch (err) {
-        fb.innerHTML = `<div style="color:var(--accent-rose);">Submission failed: ${err}</div>`;
+        fb.innerHTML = strategyBox(false, 'Registration failed', strategyMessage(String(err)));
       }
     }
 
