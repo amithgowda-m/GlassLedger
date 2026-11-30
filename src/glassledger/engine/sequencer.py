@@ -30,12 +30,21 @@ class Sequencer:
                 if not ts.tzinfo:
                     ts = ts.replace(tzinfo=timezone.utc)
 
+                start = row.get("bar_start") or None
+                if start:
+                    start = datetime.fromisoformat(start.replace("Z", "+00:00"))
+                    if not start.tzinfo:
+                        start = start.replace(tzinfo=timezone.utc)
                 tick = Tick(
                     event_id=row["event_id"],
                     symbol=row["symbol"],
                     price=Decimal(row["price"]),
                     volume=int(row["volume"]),
                     timestamp=ts,
+                    open=row.get("open") or None,
+                    high=row.get("high") or None,
+                    low=row.get("low") or None,
+                    bar_start=start,
                 )
                 ticks.append(tick)
         return ticks

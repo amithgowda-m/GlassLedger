@@ -69,6 +69,7 @@ class RunRequest(BaseModel):
     quantity: int = 10
     start_date: Optional[str] = None
     end_date: Optional[str] = None
+    skip_short_covers: bool = False
 
 
 class ValidateStrategyRequest(BaseModel):
@@ -371,6 +372,7 @@ def execute_run(req: RunRequest) -> dict[str, Any]:
             quantity=req.quantity,
             start_date=req.start_date or None,
             end_date=req.end_date or None,
+            skip_short_covers=req.skip_short_covers,
         )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -393,8 +395,10 @@ def list_datasets() -> list[dict[str, Any]]:
     if hasattr(coll, "aggregate"):
         for r in coll.aggregate([{"$group": {"_id": "$dataset_name", "ticks": {"$sum": 1},
                                              "symbols": {"$addToSet": "$symbol"},
-                                             "first": {"$min": "$ts"}, "last": {"$max": "$ts"}}}]):
-            rows[str(r["_id"])] = {"ticks": r["ticks"], "symbols": sorted(r["symbols"]), "first": r["first"], "last": r["last"]}
+                                             "first": {"$min": "$ts"}, "last": {"$max": "$ts"},
+                                             "ohlc": {"$sum": {"$cond": [{"$ifNull": ["$high", False]}, 1, 0]}}}}]):
+            rows[str(r["_id"])] = {"ticks": r["ticks"], "symbols": sorted(r["symbols"]), "first": r["first"], "last": r["last"],
+                                   "has_ohlc": r["ohlc"] == r["ticks"]}
     else:  # SQLite fallback collection has no aggregation pipeline
         for d in coll.find({}):
             r = rows.setdefault(str(d.get("dataset_name")), {"ticks": 0, "symbols": set(), "first": d["ts"], "last": d["ts"]})

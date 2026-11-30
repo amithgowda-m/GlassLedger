@@ -30,8 +30,14 @@ def _tick_from(trigger: dict[str, Any]) -> Tick:
         ts = datetime.fromisoformat(ts.replace("Z", "+00:00"))
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=timezone.utc)
+    start = trigger.get("bar_start")
+    if isinstance(start, str):
+        start = datetime.fromisoformat(start.replace("Z", "+00:00"))
+    if isinstance(start, datetime) and start.tzinfo is None:
+        start = start.replace(tzinfo=timezone.utc)
     return Tick(event_id=trigger["event_id"], symbol=trigger["symbol"], price=Decimal(str(trigger["price"])),
-                volume=int(trigger["volume"]), timestamp=ts)
+                volume=int(trigger["volume"]), timestamp=ts, open=trigger.get("open"), high=trigger.get("high"),
+                low=trigger.get("low"), bar_start=start)
 
 
 def verify_replay(mongo: MongoStorage, run_id: str) -> dict[str, Any]:
@@ -50,6 +56,8 @@ def verify_replay(mongo: MongoStorage, run_id: str) -> dict[str, Any]:
     if run_doc:
         # Use exactly the parameters the run used, and notice if the strategy code changed since.
         parameters = dict(run_doc.get("parameters") or parameters)
+        if strategy_type == "CUSTOM":  # constructed with the run's parameters, as the run did
+            strategy, _, _, _ = resolve_strategy(mongo, base_strategy_id, parameters)
         code_changed = run_doc.get("strategy_fingerprint") not in (None, fingerprint)
 
     state: dict[str, Any] = {}

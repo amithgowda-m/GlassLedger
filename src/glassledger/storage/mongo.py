@@ -463,16 +463,20 @@ class MongoStorage:
             if t.event_id in existing:
                 continue
             existing.add(t.event_id)
-            docs.append(
-                {
-                    "ts": t.timestamp if t.timestamp.tzinfo else t.timestamp.replace(tzinfo=timezone.utc),
-                    "symbol": t.symbol,
-                    "event_id": t.event_id,
-                    "price": Decimal128(t.price),
-                    "volume": t.volume,
-                    "dataset_name": dataset_name,
-                }
-            )
+            doc = {
+                "ts": t.timestamp if t.timestamp.tzinfo else t.timestamp.replace(tzinfo=timezone.utc),
+                "symbol": t.symbol,
+                "event_id": t.event_id,
+                "price": Decimal128(t.price),
+                "volume": t.volume,
+                "dataset_name": dataset_name,
+            }
+            for f in ("open", "high", "low"):  # OHLC datasets only
+                if getattr(t, f) is not None:
+                    doc[f] = Decimal128(getattr(t, f))
+            if t.bar_start is not None:
+                doc["bar_start"] = t.bar_start if t.bar_start.tzinfo else t.bar_start.replace(tzinfo=timezone.utc)
+            docs.append(doc)
         if not docs:
             return 0
         res = self.db.price_history.insert_many(docs)
@@ -485,15 +489,26 @@ class MongoStorage:
     def get_ticks(self, dataset_name: str = "default") -> list[Tick]:
         cursor = self.db.price_history.find({"dataset_name": dataset_name}).sort("ts", ASCENDING)
         ticks = []
+        def dec(v: Any) -> Optional[Decimal]:
+            if v is None:
+                return None
+            return v.to_decimal() if isinstance(v, Decimal128) else Decimal(str(v))
+
+        def utc(v: Any) -> Any:
+            return v.replace(tzinfo=timezone.utc) if isinstance(v, datetime) and v.tzinfo is None else v
+
         for doc in cursor:
-            price_dec = doc["price"].to_decimal() if isinstance(doc["price"], Decimal128) else Decimal(str(doc["price"]))
             ticks.append(
                 Tick(
                     event_id=doc["event_id"],
                     symbol=doc["symbol"],
-                    price=price_dec,
+                    price=dec(doc["price"]),
                     volume=doc["volume"],
                     timestamp=doc["ts"],
+                    open=dec(doc.get("open")),
+                    high=dec(doc.get("high")),
+                    low=dec(doc.get("low")),
+                    bar_start=utc(doc.get("bar_start")),
                 )
             )
         return ticks

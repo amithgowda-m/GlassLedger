@@ -462,6 +462,9 @@
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">To (trading date)</label><input id="btTo" type="date" /></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Starting capital (₹)</label><input id="btCapital" type="number" value="100000" min="1" /></div>
           <div class="form-group"><label class="muted" style="font-size:0.8rem;">Shares per trade</label><input id="btQty" type="number" value="10" min="1" /></div>
+          <div class="form-group" style="grid-column: span 2;"><label class="muted" style="font-size:0.8rem;">Strategies that also go short</label>
+            <label style="display:flex; gap:0.5rem; align-items:center; font-size:0.85rem; margin-top:0.35rem;"><input id="btSkipShortCovers" type="checkbox" style="width:auto;" />
+            Skip the BUY that covers a short the ledger could not open (the ledger is long-only)</label></div>
         </div>
         <div class="form-group">
           <label class="muted" style="font-size:0.8rem;">Parameters (JSON; pre-filled with the strategy's defaults)</label>
@@ -1680,7 +1683,7 @@ class MeanReversion(BaseStrategy):
           document.getElementById('btStrategy').innerHTML = strats.map(s =>
             `<option value="${esc(s.strategy_id)}">${esc(s.strategy_id)} (${s.kind === 'custom' ? 'custom' : esc(s.name)})</option>`).join('');
           document.getElementById('btDataset').innerHTML = datasets.map(d =>
-            `<option value="${esc(d.dataset_name)}">${esc(d.dataset_name)} (${esc(d.symbols.join(', '))}, ${d.ticks.toLocaleString('en-IN')} ticks)</option>`).join('');
+            `<option value="${esc(d.dataset_name)}">${esc(d.dataset_name)} (${esc(d.symbols.join(', '))}, ${d.ticks.toLocaleString('en-IN')} bars${d.has_ohlc ? ', OHLC' : ', close only'})</option>`).join('');
           const preferred = datasets.find(d => d.dataset_name === 'reliance_2025_15m');
           if (preferred) document.getElementById('btDataset').value = preferred.dataset_name;
           btDatasets = datasets;
@@ -1728,6 +1731,7 @@ class MeanReversion(BaseStrategy):
         initial_capital: document.getElementById('btCapital').value || '100000',
         quantity: parseInt(document.getElementById('btQty').value || '10', 10),
         parameters: params,
+        skip_short_covers: document.getElementById('btSkipShortCovers').checked,
         start_date: document.getElementById('btFrom').value || null,
         end_date: document.getElementById('btTo').value || null,
       };

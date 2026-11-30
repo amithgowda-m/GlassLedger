@@ -14,6 +14,7 @@ This is an in-process check, not a sandbox for untrusted multi-user code.
 """
 import ast
 import copy
+import inspect
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
@@ -199,16 +200,30 @@ def format_runtime_error(exc: BaseException, code: str, parameters: dict[str, An
 # ---------------------------------------------------------------- 3. load and smoke test
 
 def _smoke_ticks() -> list[Tick]:
-    """Two sessions of 15-minute bars that fall and rise, so most strategies emit some signals."""
+    """Two sessions of 15-minute OHLC bars that fall and rise, so most strategies emit some signals."""
     ticks, price = [], Decimal("100.0000")
     for day in range(2):
-        start = datetime(2025, 1, 6 + day, 4, 0, tzinfo=timezone.utc)  # 09:30 IST bar end
+        first_start = datetime(2025, 1, 6 + day, 3, 45, tzinfo=timezone.utc)  # 09:15 IST
         for b in range(25):
             i = day * 25 + b
+            open_ = price
             price += Decimal("-0.8000") if (i // 8) % 2 == 0 else Decimal("0.9000")
-            ticks.append(Tick(event_id=f"smoke_{i:03d}", symbol="SMOKE", price=price, volume=1000 + i,
-                              timestamp=start + timedelta(minutes=15 * b)))
+            start = first_start + timedelta(minutes=15 * b)
+            ticks.append(Tick(event_id=f"smoke_{i:03d}", symbol="SMOKE", price=price, volume=1000 + 37 * (i % 7),
+                              open=open_, high=max(open_, price) + Decimal("0.3000"), low=min(open_, price) - Decimal("0.3000"),
+                              timestamp=start + timedelta(minutes=15), bar_start=start))
     return ticks
+
+
+def _instantiate(cls: type, parameters: Optional[dict[str, Any]]) -> BaseStrategy:
+    """Creates the strategy; a class whose __init__ takes an argument receives the parameters, e.g. __init__(self, params=None)."""
+    try:
+        sig = inspect.signature(cls.__init__)
+        takes_arg = any(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL)
+                        for p in list(sig.parameters.values())[1:])
+    except (TypeError, ValueError):
+        takes_arg = False
+    return cls(dict(parameters or {})) if takes_arg and cls.__init__ is not object.__init__ else cls()
 
 
 def _check_result(result: Any) -> tuple[dict[str, Any], Any, dict[str, Any]]:
@@ -291,7 +306,7 @@ def _load(code: str, class_name: str, parameters: Optional[dict[str, Any]]) -> t
         raise StrategySecurityError(format_runtime_error(e, code, parameters or {})) from e
     cls, note = _pick_class(namespace, class_name)
     try:
-        instance = cls()
+        instance = _instantiate(cls, parameters)
     except TypeError as e:
         if "abstract" in str(e):
             raise StrategySecurityError(

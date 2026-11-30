@@ -35,19 +35,22 @@ def code_fingerprint(source_code: str) -> str:
     return "sha256:" + hashlib.sha256(source_code.encode("utf-8")).hexdigest()
 
 
-def resolve_strategy(mongo: MongoStorage, strategy_id: str) -> tuple[BaseStrategy, str, dict[str, Any], str]:
+def resolve_strategy(mongo: MongoStorage, strategy_id: str,
+                     parameters: Optional[dict[str, Any]] = None) -> tuple[BaseStrategy, str, dict[str, Any], str]:
     """
     Returns (strategy instance, strategy type, default parameters, fingerprint) for a strategy id:
       1. a user-written strategy in custom_strategies (code is validated and loaded),
       2. a built-in registered in strategies (RSI_THRESHOLD / MA_CROSSOVER),
       3. otherwise a built-in chosen by name ("rsi" in the id means RSI, anything else MA crossover).
     The fingerprint identifies the exact code that ran, so a later replay can detect changes.
+    A custom strategy whose __init__ takes an argument is constructed with the defaults merged with `parameters`.
     """
     from glassledger.engine.strategy_loader import load_strategy_from_source
 
     custom = mongo.get_custom_strategy(strategy_id)
     if custom:
-        instance = load_strategy_from_source(custom["source_code"], custom["class_name"], custom.get("parameters") or {})
+        defaults = dict(custom.get("parameters") or {})
+        instance = load_strategy_from_source(custom["source_code"], custom["class_name"], {**defaults, **(parameters or {})})
         return instance, "CUSTOM", dict(custom.get("parameters") or {}), code_fingerprint(custom["source_code"])
     doc = mongo.get_strategy(strategy_id)
     if doc:
@@ -132,6 +135,7 @@ class Runner:
         quantity: int = DEFAULT_QUANTITY,
         start_date: Optional[str] = None,
         end_date: Optional[str] = None,
+        skip_short_covers: bool = False,
     ) -> dict[str, Any]:
         """
         Runs a strategy over a stored tick dataset as one backtest:
@@ -152,6 +156,9 @@ class Runner:
 
         strategy, strategy_type, base_params, fingerprint = resolve_strategy(self.mongo, strategy_id)
         run_parameters = {**base_params, **(parameters or {})}
+        if strategy_type == "CUSTOM" and parameters:
+            # constructed again so a strategy that reads settings in __init__(params) sees this run's values
+            strategy, _, _, _ = resolve_strategy(self.mongo, strategy_id, run_parameters)
 
         _parse_day(start_date, "From (start date)"), _parse_day(end_date, "To (end date)")
         ticks = filter_period(self._load_ticks(dataset_name), dataset_name, start_date, end_date)
@@ -180,6 +187,7 @@ class Runner:
             "initial_capital": initial_capital,
             "quantity_per_trade": quantity,
             "drop_seq": drop_seq,
+            "skip_short_covers": bool(skip_short_covers),
             "broker": type(self.broker).__name__,
             "status": "RUNNING",
             "status_reason": None,
@@ -189,6 +197,7 @@ class Runner:
         })
 
         state: dict[str, Any] = {}
+        untraded_short = False  # long-only ledger: a SELL refused for lack of shares was a short entry
         counts = {"ticks_evaluated": 0, "decisions_logged": 0, "orders_placed": 0,
                   "fills_settled": 0, "orders_rejected": 0}
 
@@ -204,7 +213,16 @@ class Runner:
 
                 for seq, tick in Sequencer.stream_ticks(ticks, drop_seq=drop_seq):
                     # 1. Pure strategy evaluation
-                    state, signal, snapshot = strategy.evaluate(state, tick, run_parameters)
+                    try:
+                        state, signal, snapshot = strategy.evaluate(state, tick, run_parameters)
+                    except Exception as e:
+                        hint = ("" if tick.has_ohlc else
+                                " Note: this dataset has no open/high/low (close-only bars); a strategy that reads"
+                                " bar.open/high/low needs a dataset converted with OHLC.")
+                        raise ValueError(
+                            f"Strategy failed at bar {seq} ({tick.timestamp:%Y-%m-%d %H:%M} UTC): "
+                            f"{type(e).__name__}: {e}.{hint}"
+                        ) from e
                     signal = signal or Signal.HOLD  # a strategy may return None for "do nothing"
                     counts["ticks_evaluated"] += 1
 
@@ -245,6 +263,8 @@ class Runner:
                             "price": str(tick.price),
                             "volume": tick.volume,
                             "timestamp": tick.timestamp.isoformat(),
+                            **({"open": str(tick.open), "high": str(tick.high), "low": str(tick.low)} if tick.has_ohlc else {}),
+                            **({"bar_start": tick.bar_start.isoformat()} if tick.bar_start else {}),
                         },
                         indicator_state=snapshot,
                         signal=signal,
@@ -259,8 +279,18 @@ class Runner:
                         )
 
                     # 3. Then intake -> broker -> settlement in one PostgreSQL transaction
+                    if order is not None and skip_short_covers and untraded_short and order.side == OrderSide.BUY:
+                        # This BUY covers a short the ledger could not open: skip it instead of opening a long.
+                        self.pg.record_skipped_order(order, "SHORT_COVER_SKIPPED: covers a short that was not opened (long-only ledger)")
+                        untraded_short = False
+                        counts["orders_placed"] += 1
+                        counts["orders_rejected"] += 1
+                        order = None
                     if order is not None:
                         result = self.pg.execute_order(order, self.broker)
+                        if (order.side == OrderSide.SELL and result["status"] == "REJECTED"
+                                and "INSUFFICIENT_HOLDINGS" in str(result.get("reason", ""))):
+                            untraded_short = True
                         if not result.get("replayed"):
                             counts["orders_placed"] += 1
                             if result["status"] == "FILLED":

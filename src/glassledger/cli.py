@@ -315,6 +315,8 @@ def run(
     qty: int = typer.Option(10, "--qty", help="Shares per trade"),
     from_date: Optional[str] = typer.Option(None, "--from", help="First trading date (IST) to backtest, YYYY-MM-DD"),
     to_date: Optional[str] = typer.Option(None, "--to", help="Last trading date (IST) to backtest, YYYY-MM-DD"),
+    skip_short_covers: bool = typer.Option(False, "--skip-short-covers",
+                                           help="Long-only ledger: skip the BUY that covers a short the ledger could not open"),
     drop_seq: Optional[int] = typer.Option(None, "--drop-seq", help="Skip this sequence number (for comparing runs)"),
     broker: str = typer.Option("paper", "--broker", "-b", help="Broker adapter: 'paper' (default) or a fee-schedule stub"),
 ) -> None:
@@ -329,6 +331,7 @@ def run(
             f"Run [cyan]{run_id}[/cyan]: [magenta]{strategy}[/magenta] on [green]{dataset}[/green], "
             f"capital {inr(capital)}, {qty} shares per trade"
             + (f", period {from_date or 'start'} to {to_date or 'end'}" if (from_date or to_date) else "")
+            + (", skipping short covers" if skip_short_covers else "")
             + (f", parameters {parameters}" if parameters else "")
             + (f", skipping sequence {drop_seq}" if drop_seq else ""),
             title="Backtest",
@@ -340,7 +343,7 @@ def run(
         summary = runner.run_strategy(
             dataset_name=dataset, strategy_id=strategy, run_id=run_id, drop_seq=drop_seq,
             parameters=parameters, initial_capital=Decimal(capital), quantity=qty,
-            start_date=from_date, end_date=to_date,
+            start_date=from_date, end_date=to_date, skip_short_covers=skip_short_covers,
         )
         m = run_metrics(runner.pg, runner.mongo, run_id)
     except Exception as e:

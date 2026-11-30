@@ -939,6 +939,14 @@ class PostgresStorage:
                 ),
             )
 
+    def record_skipped_order(self, order: OrderIntent, reason: str) -> None:
+        """Records an order the runner chose not to send (nothing reserved or settled) as REJECTED with its reason."""
+        if self.get_order(order.order_id):
+            return
+        with self.get_connection_context() as conn:
+            with self.transaction(conn):
+                self.record_rejected_order(conn, order, reason)
+
     def get_order(self, order_id: str) -> Optional[dict[str, Any]]:
         rows = self._query("SELECT * FROM orders WHERE order_id = %s", (order_id,))
         return rows[0] if rows else None

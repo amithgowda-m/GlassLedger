@@ -1,8 +1,8 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum
 from typing import Any, Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 try:
     from enum import StrEnum
@@ -56,12 +56,25 @@ class BaseDomainModel(BaseModel):
     )
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
 class Tick(BaseDomainModel):
+    """
+    One market bar. `price` is the close and `timestamp` the bar END in UTC (a strategy never sees an
+    unfinished bar). open/high/low and bar_start are present for datasets built with OHLC and None otherwise.
+    Candle-style names are available for strategies: close, open, high, low, volume and datetime
+    (the bar START in IST, the usual candle label).
+    """
     event_id: str
     symbol: str
     price: Decimal
     volume: int
     timestamp: datetime
+    open: Optional[Decimal] = None
+    high: Optional[Decimal] = None
+    low: Optional[Decimal] = None
+    bar_start: Optional[datetime] = None
 
     @field_validator("price", mode="before")
     @classmethod
@@ -72,6 +85,40 @@ class Tick(BaseDomainModel):
         if d <= Decimal("0"):
             raise ValueError("Price must be strictly positive")
         return d
+
+    @field_validator("open", "high", "low", mode="before")
+    @classmethod
+    def validate_ohlc(cls, v: Any) -> Optional[Decimal]:
+        if v is None or v == "":
+            return None
+        if isinstance(v, float):
+            raise TypeError("Float is forbidden for open/high/low; use Decimal or str")
+        d = Decimal(str(v))
+        if d <= Decimal("0"):
+            raise ValueError("open/high/low must be strictly positive")
+        return d
+
+    @model_validator(mode="after")
+    def check_candle(self) -> "Tick":
+        if self.high is not None and self.low is not None:
+            body = [x for x in (self.open, self.price) if x is not None]
+            if self.low > self.high or any(x > self.high or x < self.low for x in body):
+                raise ValueError(f"Inconsistent bar {self.event_id}: open/close must lie between low and high")
+        return self
+
+    @property
+    def close(self) -> Decimal:
+        return self.price
+
+    @property
+    def has_ohlc(self) -> bool:
+        return self.open is not None and self.high is not None and self.low is not None
+
+    @property
+    def datetime(self) -> datetime:
+        """Candle label: the bar START in IST (falls back to the bar end when the start is unknown)."""
+        ts = self.bar_start or self.timestamp
+        return (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)).astimezone(IST)
 
 
 class StrategyConfig(BaseDomainModel):

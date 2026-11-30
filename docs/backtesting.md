@@ -80,6 +80,17 @@ The code's SHA-256 fingerprint is stored with every run, and **Replay check** re
 
 **Safety:** registered code runs inside the application process. The checks block obvious misuse, but this is **not** a sandbox for untrusted code. Use it for your own strategies on your own machine.
 
+## OHLC bars and candle-style strategies
+Datasets converted with `scripts/convert_candles.py` now carry **open, high and low** next to the close, plus the bar start (`*_ohlc` datasets; older datasets are close only, and the dataset list says which). A bar then offers candle-style names, so strategies written for OHLC candles run as written:
+- `bar.open`, `bar.high`, `bar.low`, `bar.close` (= `bar.price`), `bar.volume`;
+- `bar.datetime`: the bar **start** in IST, the usual candle label (09:15 for the first 15-minute bar). The bar is still evaluated only once it is finished (`bar.timestamp` is the bar end in UTC);
+- a class whose `__init__(self, params=None)` takes an argument receives the parameters (defaults merged with the run's overrides);
+- `evaluate(self, *args, **kwargs)` works: it is called as `evaluate(state, bar, params)`.
+
+A strategy that reads `bar.high` on a close-only dataset stops with a message saying the dataset has no open/high/low.
+
+**Strategies that also go short.** The ledger is long-only: a SELL with no shares is rejected. The strategy then believes it is short, and its later BUY to cover would **open a long instead**, which corrupts the results. Tick **Skip the BUY that covers a short** on the Backtests form (CLI `--skip-short-covers`): that BUY is then recorded as rejected with `SHORT_COVER_SKIPPED`, so the run shows the strategy's long side only. Without it, results of such strategies are not meaningful.
+
 ## How the numbers are computed
 - **Equity** at each bar = the run's cash + shares held × that bar's close. Its first point is the starting capital. The last point equals the account's cash plus shares at the last close (tested).
 - **Total return** = final equity ÷ starting capital − 1. **Buy and hold** = last close ÷ first close − 1, for the same symbol and period.

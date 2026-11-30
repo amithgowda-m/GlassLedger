@@ -136,7 +136,7 @@ def aggregate_15m(rows_1m: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def bars_to_ticks(symbol: str, bars: list[dict[str, Any]]) -> list[dict[str, str]]:
-    """One tick per bar, stamped at bar END (start + 15 min) in UTC; prices as decimal strings."""
+    """One tick per bar, stamped at bar END (start + 15 min) in UTC, with open/high/low and the bar start; prices as decimal strings."""
     ticks, seen = [], set()
     for bar in sorted(bars, key=lambda b: b["bucket_start_ns"]):
         start_min = ist_minute_of_day(bar["bucket_start_ns"])
@@ -147,12 +147,17 @@ def bars_to_ticks(symbol: str, bars: list[dict[str, Any]]) -> list[dict[str, str
             raise ConversionError(f"duplicate tick timestamp {iso_utc(end_ns)}")
         seen.add(end_ns)
         end = datetime.fromtimestamp(end_ns / 1e9, tz=timezone.utc)
+        start = datetime.fromtimestamp(bar["bucket_start_ns"] / 1e9, tz=timezone.utc)
         ticks.append({
             "event_id": f"cdl_{symbol}_15m_{end:%Y%m%dT%H%MZ}",
             "symbol": symbol,
             "price": to_price_str(bar["close"]),
             "volume": str(int(bar["volume"])),
             "timestamp": end.isoformat(),
+            "open": to_price_str(bar["open"]),
+            "high": to_price_str(bar["high"]),
+            "low": to_price_str(bar["low"]),
+            "bar_start": start.isoformat(),
         })
     return ticks
 
@@ -322,6 +327,6 @@ def write_csv(ticks: list[dict[str, str]], path: Path | str) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["event_id", "symbol", "price", "volume", "timestamp"])
+        w = csv.DictWriter(f, fieldnames=["event_id", "symbol", "price", "volume", "timestamp", "open", "high", "low", "bar_start"], extrasaction="ignore")
         w.writeheader()
         w.writerows(ticks)
