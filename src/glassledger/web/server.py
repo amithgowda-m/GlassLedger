@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Optional
 import urllib.request
@@ -20,7 +21,7 @@ from glassledger.diagnostics.reconciler import CrossStoreReconciler
 from glassledger.domain.models import DecisionSnapshot, OrderIntent, OrderSide, OrderStatus, Signal, Tick
 from glassledger.engine.broker import KiteBroker, PaperBroker, get_broker
 from glassledger.engine.portfolio import PortfolioManager
-from glassledger.engine.runner import Runner
+from glassledger.engine.runner import DEFAULT_PARAMETERS, Runner, resolve_strategy_instance
 from glassledger.engine.strategy_loader import (
     load_strategy_from_source,
     smoke_test_purity,
@@ -93,6 +94,32 @@ class TradeExecuteRequest(BaseModel):
     quantity: int = 10
     price: Optional[Decimal] = None
     broker: str = "paper"
+
+
+class StrategyTradeRequest(BaseModel):
+    strategy_id: str
+    symbol: Optional[str] = None
+    symbols: Optional[list[str]] = None
+    quantity: int = 10
+    price: Optional[Decimal] = None
+    broker: str = "paper"
+    parameters: Optional[dict[str, Any]] = None
+    auto_trade: bool = True
+    use_history: bool = True
+    reset_state: bool = False
+
+
+class ResetStrategyStateRequest(BaseModel):
+    strategy_id: str
+    symbol: str
+
+
+class StartStrategyRequest(StrategyTradeRequest):
+    interval_seconds: int = 30
+
+
+class StopStrategyRequest(BaseModel):
+    session_id: str
 
 
 @app.get("/api/status")
@@ -450,44 +477,34 @@ def run_cross_store_reconciliation(run_id: Optional[str] = Query(None)) -> dict[
     return reconciler.reconcile(run_id=run_id)
 
 
-@app.post("/api/trade/execute")
-def execute_virtual_trade(req: TradeExecuteRequest) -> dict[str, Any]:
-    """
-    Executes a virtual trade directly from the Live Market Data tab.
-    - Follows FR-12 Write Order: Decision logged to MongoDB BEFORE settlement.
-    - Computes FR-13 statutory fee breakdown (Brokerage, STT, Exchange, GST).
-    - Applies double-entry balanced journal lines in PostgreSQL/SQLite.
-    - Instantly updates user's Virtual Wallet portfolio without real money.
-    """
-    active_pg = get_pg()
-    clean_sym = req.symbol.replace(".NS", "").replace(".BO", "").strip().upper()
-    side_str = req.side.strip().upper()
-    if side_str not in ("BUY", "SELL"):
-        raise HTTPException(status_code=400, detail="Order side must be BUY or SELL")
+def _resolve_live_price(raw_symbol: str, clean_sym: str) -> Decimal:
+    quotes = get_live_market_data(raw_symbol if raw_symbol != clean_sym else f"{clean_sym}.NS,{clean_sym}")
+    for q in quotes.get("quotes", []):
+        try:
+            p = Decimal(str(q["price"]))
+            if p > Decimal("0"):
+                return p
+        except Exception:
+            pass
+    return Decimal("100.0000")
 
-    side = OrderSide.BUY if side_str == "BUY" else OrderSide.SELL
-    qty = int(req.quantity)
-    if qty <= 0:
-        raise HTTPException(status_code=400, detail="Quantity must be strictly positive")
 
-    trade_price = req.price
-    if trade_price is None or trade_price <= Decimal("0.0000"):
-        quotes = get_live_market_data(clean_sym + ".NS," + clean_sym)
-        found_price = None
-        for q in quotes.get("quotes", []):
-            try:
-                found_price = Decimal(q["price"])
-                break
-            except Exception:
-                pass
-        trade_price = found_price if found_price else Decimal("100.0000")
-
-    ts_now = datetime.now(timezone.utc)
-    ms_stamp = int(time.time() * 1000)
-    decision_id = f"dec_trade_{clean_sym}_{ms_stamp}"
-    order_id = f"ord_trade_{clean_sym}_{ms_stamp}"
-
-    # Calculate reservation for BUY
+def _settle_trade(
+    active_pg: PostgresStorage,
+    *,
+    clean_sym: str,
+    side: OrderSide,
+    qty: int,
+    trade_price: Decimal,
+    broker_name: str,
+    strategy_id: str,
+    event_id: str,
+    indicator_state: dict[str, Any],
+    ts_now: datetime,
+    decision_id: str,
+    order_id: str,
+    raise_on_reject: bool = True,
+) -> dict[str, Any]:
     if side == OrderSide.BUY:
         cushion = settings.default_fee_rate + Decimal("0.0030")
         reserved_amount = (Decimal(qty) * trade_price * (Decimal("1.0000") + cushion)).quantize(Decimal("0.0001"))
@@ -510,39 +527,39 @@ def execute_virtual_trade(req: TradeExecuteRequest) -> dict[str, Any]:
     # 1. FR-12 REQUIRED WRITE ORDERING: Log decision to MongoDB FIRST
     decision = DecisionSnapshot(
         decision_id=decision_id,
-        strategy_id="manual_virtual_trade@ui",
+        strategy_id=strategy_id,
         evaluation_seq=mongo.db.strategy_execution_log.count_documents({}) + 1,
         trigger_tick={
-            "event_id": f"evt_manual_{clean_sym}_{ms_stamp}",
+            "event_id": event_id,
             "symbol": clean_sym,
             "price": str(trade_price),
             "volume": qty * 100,
             "timestamp": ts_now.isoformat(),
         },
-        indicator_state={"source": "Live Market Data UI", "manual_trade": True},
+        indicator_state=indicator_state,
         signal=Signal.BUY if side == OrderSide.BUY else Signal.SELL,
         order_id=order_id,
     )
     mongo.log_decision(decision)
 
     # 2. SECOND: intake -> broker (FR-13 fee model) -> settlement in one transaction.
-    broker_adapter = get_broker(req.broker)
+    broker_adapter = get_broker(broker_name)
     try:
         result = active_pg.execute_order(order, broker_adapter)
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Settlement failed: {e}")
-    if result["status"] != "FILLED" or result.get("fill") is None:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Order {order_id} {result['status']}: {result.get('reason', 'already processed')}",
-        )
-    fill = result["fill"]
-    settlement_res = "APPLIED"
+        if raise_on_reject:
+            raise HTTPException(status_code=400, detail=f"Settlement failed: {e}")
+        return {"status": "REJECTED", "reason": str(e), "order": {"order_id": order_id, "symbol": clean_sym, "side": str(side.value), "quantity": qty, "price": str(trade_price)}}
 
-    # 4. Mark-to-market price update
+    if result["status"] != "FILLED" or result.get("fill") is None:
+        reason = result.get("reason", "already processed")
+        if raise_on_reject:
+            raise HTTPException(status_code=400, detail=f"Order {order_id} {result['status']}: {reason}")
+        return {"status": result["status"], "reason": reason, "order": {"order_id": order_id, "symbol": clean_sym, "side": str(side.value), "quantity": qty, "price": str(trade_price)}}
+
+    fill = result["fill"]
     active_pg.update_stock_price(clean_sym, fill.price)
 
-    # 5. Fetch updated portfolio & fee details
     pm = PortfolioManager(pg=active_pg)
     wallet_summary = pm.get_portfolio_summary(1)
 
@@ -558,9 +575,10 @@ def execute_virtual_trade(req: TradeExecuteRequest) -> dict[str, Any]:
             "total_fee": str(fb.total_fee),
         }
 
+    side_str = side.value if hasattr(side, "value") else str(side)
     return {
         "status": "SUCCESS",
-        "settlement_result": settlement_res,
+        "settlement_result": "APPLIED",
         "order": {
             "order_id": order.order_id,
             "symbol": clean_sym,
@@ -583,6 +601,49 @@ def execute_virtual_trade(req: TradeExecuteRequest) -> dict[str, Any]:
         "wallet": wallet_summary["portfolio"],
         "message": f"Paper {side_str.lower()} of {qty} {clean_sym} filled at ₹{fill.price:.2f}.",
     }
+
+
+@app.post("/api/trade/execute")
+def execute_virtual_trade(req: TradeExecuteRequest) -> dict[str, Any]:
+    """
+    Executes a virtual trade directly from the Live Market Data tab.
+    - Follows FR-12 Write Order: Decision logged to MongoDB BEFORE settlement.
+    - Computes FR-13 statutory fee breakdown (Brokerage, STT, Exchange, GST).
+    - Applies double-entry balanced journal lines in PostgreSQL/SQLite.
+    - Instantly updates user's Virtual Wallet portfolio without real money.
+    """
+    active_pg = get_pg()
+    clean_sym = req.symbol.replace(".NS", "").replace(".BO", "").strip().upper()
+    side_str = req.side.strip().upper()
+    if side_str not in ("BUY", "SELL"):
+        raise HTTPException(status_code=400, detail="Order side must be BUY or SELL")
+
+    side = OrderSide.BUY if side_str == "BUY" else OrderSide.SELL
+    qty = int(req.quantity)
+    if qty <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be strictly positive")
+
+    trade_price = req.price
+    if trade_price is None or trade_price <= Decimal("0.0000"):
+        trade_price = _resolve_live_price(req.symbol, clean_sym)
+
+    ts_now = datetime.now(timezone.utc)
+    ms_stamp = int(time.time() * 1000)
+    return _settle_trade(
+        active_pg,
+        clean_sym=clean_sym,
+        side=side,
+        qty=qty,
+        trade_price=trade_price,
+        broker_name=req.broker,
+        strategy_id="manual_virtual_trade@ui",
+        event_id=f"evt_manual_{clean_sym}_{ms_stamp}",
+        indicator_state={"source": "Live Market Data UI", "manual_trade": True},
+        ts_now=ts_now,
+        decision_id=f"dec_trade_{clean_sym}_{ms_stamp}",
+        order_id=f"ord_trade_{clean_sym}_{ms_stamp}",
+        raise_on_reject=True,
+    )
 
 
 @app.post("/api/strategy/validate")
@@ -626,8 +687,14 @@ def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
     if not val["valid"]:
         raise HTTPException(status_code=400, detail=val["message"])
 
+    instance = load_strategy_from_source(req.code, req.class_name)
     doc = {
         "strategy_id": req.strategy_id,
+        "investor_id": 1,
+        "strategy_type": instance.strategy_type,
+        "version": "1.0.0",
+        "is_active": True,
+        "parameters": req.default_parameters,
         "name": req.name,
         "class_name": req.class_name,
         "source_code": req.code,
@@ -636,14 +703,384 @@ def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
         "status": "validated_ready",
         "created_at": datetime.now(timezone.utc),
     }
-    mongo.db.strategies.update_one({"strategy_id": req.strategy_id}, {"$set": doc}, upsert=True)
+    try:
+        mongo.db.strategies.update_one({"strategy_id": req.strategy_id}, {"$set": doc}, upsert=True)
+    except Exception:
+        # Existing MongoDB collection may still have the legacy enum validator; migrate and retry once.
+        try:
+            mongo.run_migrations()
+            mongo.db.strategies.update_one({"strategy_id": req.strategy_id}, {"$set": doc}, upsert=True)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to save strategy: {e}")
 
     return {
         "status": "REGISTERED",
         "strategy_id": req.strategy_id,
         "name": req.name,
+        "strategy_type": instance.strategy_type,
         "collections_updated": "mongodb:strategies",
     }
+
+
+@app.get("/api/strategies")
+def list_available_strategies() -> list[dict[str, Any]]:
+    """
+    Returns built-in algorithmic strategies plus any custom strategies registered in MongoDB.
+    """
+    builtins = [
+        {
+            "strategy_id": "rsi_v1",
+            "name": "RSI threshold (rsi_v1)",
+            "strategy_type": "RSI_THRESHOLD",
+            "default_parameters": DEFAULT_PARAMETERS["RSI_THRESHOLD"],
+            "is_custom": False,
+        },
+        {
+            "strategy_id": "ma_v1",
+            "name": "Moving-average crossover (ma_v1)",
+            "strategy_type": "MA_CROSSOVER",
+            "default_parameters": DEFAULT_PARAMETERS["MA_CROSSOVER"],
+            "is_custom": False,
+        },
+        {
+            "strategy_id": "trend_following_v1",
+            "name": "Trend following SMA (trend_following_v1)",
+            "strategy_type": "TREND_FOLLOWING",
+            "default_parameters": DEFAULT_PARAMETERS["TREND_FOLLOWING"],
+            "is_custom": False,
+        },
+        {
+            "strategy_id": "momentum_v1",
+            "name": "Price momentum (momentum_v1)",
+            "strategy_type": "MOMENTUM",
+            "default_parameters": DEFAULT_PARAMETERS["MOMENTUM"],
+            "is_custom": False,
+        },
+        {
+            "strategy_id": "dca_v1",
+            "name": "Dollar-cost averaging (dca_v1)",
+            "strategy_type": "DCA",
+            "default_parameters": DEFAULT_PARAMETERS["DCA"],
+            "is_custom": False,
+        },
+    ]
+    by_id = {b["strategy_id"]: b for b in builtins}
+
+    for doc in mongo.list_strategies():
+        sid = doc.get("strategy_id")
+        if not sid:
+            continue
+        params = doc.get("default_parameters") or doc.get("parameters") or {}
+        if sid in by_id and not doc.get("source_code"):
+            by_id[sid]["default_parameters"] = params or by_id[sid]["default_parameters"]
+        else:
+            by_id[sid] = {
+                "strategy_id": sid,
+                "name": doc.get("name") or f"{sid} ({doc.get('class_name', 'Custom')})",
+                "strategy_type": doc.get("strategy_type", "CUSTOM"),
+                "default_parameters": params,
+                "is_custom": bool(doc.get("source_code")),
+            }
+
+    return list(by_id.values())
+
+
+@app.post("/api/strategy/reset-state")
+def reset_strategy_state(req: ResetStrategyStateRequest) -> dict[str, Any]:
+    clean_sym = req.symbol.replace(".NS", "").replace(".BO", "").strip().upper()
+    mongo.save_strategy_state(req.strategy_id, clean_sym, {})
+    return {"status": "RESET", "strategy_id": req.strategy_id, "symbol": clean_sym}
+
+
+@app.post("/api/strategy/execute-trade")
+def execute_strategy_trade(req: StrategyTradeRequest) -> dict[str, Any]:
+    """
+    Evaluates an algorithmic strategy (built-in or custom) against live market data
+    and automatically places & settles trades in the portfolio when BUY/SELL is signaled.
+    """
+    active_pg = get_pg()
+    qty = int(req.quantity)
+    if qty <= 0:
+        raise HTTPException(status_code=400, detail="Quantity must be strictly positive")
+
+    try:
+        strategy, base_params = resolve_strategy_instance(mongo, req.strategy_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Could not load strategy '{req.strategy_id}': {e}")
+
+    merged_params = dict(base_params)
+    if req.parameters:
+        merged_params.update(req.parameters)
+
+    target_symbols = req.symbols if req.symbols else ([req.symbol] if req.symbol else ["RELIANCE.NS"])
+    results: list[dict[str, Any]] = []
+    trades_executed = 0
+
+    for idx, raw_sym in enumerate(target_symbols):
+        clean_sym = raw_sym.replace(".NS", "").replace(".BO", "").strip().upper()
+        if not clean_sym:
+            continue
+
+        if req.price is not None and req.price > Decimal("0") and len(target_symbols) == 1:
+            trade_price = req.price
+        else:
+            trade_price = _resolve_live_price(raw_sym, clean_sym)
+
+        state = {} if req.reset_state else mongo.get_strategy_state(req.strategy_id, clean_sym)
+
+        # Warm up strategy state from stored price_history if no state exists yet
+        warmed_ticks = 0
+        if not state and req.use_history:
+            hist_cursor = mongo.db.price_history.find({"symbol": clean_sym}).sort("ts", 1)
+            hist_docs = list(hist_cursor)[-500:]
+            for h_idx, hdoc in enumerate(hist_docs):
+                try:
+                    hp = hdoc["price"].to_decimal() if hasattr(hdoc["price"], "to_decimal") else Decimal(str(hdoc["price"]))
+                    hts = hdoc.get("ts") or hdoc.get("timestamp") or datetime.now(timezone.utc)
+                    htick = Tick(
+                        event_id=hdoc.get("event_id") or f"warmup_{clean_sym}_{h_idx}",
+                        symbol=clean_sym,
+                        price=hp,
+                        volume=int(hdoc.get("volume", 100)),
+                        timestamp=hts,
+                    )
+                    state, _, _ = strategy.evaluate(state, htick, merged_params)
+                    warmed_ticks += 1
+                except Exception:
+                    pass
+
+        ts_now = datetime.now(timezone.utc)
+        ms_stamp = int(time.time() * 1000) + idx
+        event_id = f"evt_strat_{clean_sym}_{ms_stamp}"
+        live_tick = Tick(
+            event_id=event_id,
+            symbol=clean_sym,
+            price=trade_price,
+            volume=qty * 100,
+            timestamp=ts_now,
+        )
+
+        try:
+            new_state, raw_signal, snapshot = strategy.evaluate(state, live_tick, merged_params)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Strategy evaluation failed for {clean_sym}: {e}")
+
+        signal = raw_signal or Signal.HOLD
+        mongo.save_strategy_state(req.strategy_id, clean_sym, new_state)
+
+        decision_id = f"dec_strat_{req.strategy_id}_{clean_sym}_{ms_stamp}"
+        order_id = f"ord_strat_{req.strategy_id}_{clean_sym}_{ms_stamp}"
+        signal_str = signal.value if hasattr(signal, "value") else str(signal)
+
+        indicator_payload = {
+            "source": "Algorithmic Auto-Trade",
+            "strategy_id": req.strategy_id,
+            "warmed_ticks": warmed_ticks,
+            **(snapshot or {}),
+        }
+
+        if req.auto_trade and signal in (Signal.BUY, Signal.SELL):
+            side = OrderSide.BUY if signal == Signal.BUY else OrderSide.SELL
+            trade_res = _settle_trade(
+                active_pg,
+                clean_sym=clean_sym,
+                side=side,
+                qty=qty,
+                trade_price=trade_price,
+                broker_name=req.broker,
+                strategy_id=f"{req.strategy_id}@auto_trade",
+                event_id=event_id,
+                indicator_state=indicator_payload,
+                ts_now=ts_now,
+                decision_id=decision_id,
+                order_id=order_id,
+                raise_on_reject=False,
+            )
+            if trade_res["status"] == "SUCCESS":
+                trades_executed += 1
+            results.append({
+                "symbol": clean_sym,
+                "price": str(trade_price),
+                "signal": signal_str,
+                "warmed_ticks": warmed_ticks,
+                "indicators": snapshot,
+                "trade_executed": trade_res["status"] == "SUCCESS",
+                "trade": trade_res,
+            })
+        else:
+            decision = DecisionSnapshot(
+                decision_id=decision_id,
+                strategy_id=f"{req.strategy_id}@auto_trade",
+                evaluation_seq=mongo.db.strategy_execution_log.count_documents({}) + 1,
+                trigger_tick={
+                    "event_id": event_id,
+                    "symbol": clean_sym,
+                    "price": str(trade_price),
+                    "volume": qty * 100,
+                    "timestamp": ts_now.isoformat(),
+                },
+                indicator_state=indicator_payload,
+                signal=signal,
+                order_id=None,
+            )
+            mongo.log_decision(decision)
+            results.append({
+                "symbol": clean_sym,
+                "price": str(trade_price),
+                "signal": signal_str,
+                "warmed_ticks": warmed_ticks,
+                "indicators": snapshot,
+                "trade_executed": False,
+                "decision_id": decision_id,
+                "message": (
+                    f"Strategy {req.strategy_id} emitted {signal_str} for {clean_sym} "
+                    f"({'auto-trade disabled' if not req.auto_trade else 'no order placed'})."
+                ),
+            })
+
+    pm = PortfolioManager(pg=active_pg)
+    wallet_summary = pm.get_portfolio_summary(1)
+
+    return {
+        "status": "SUCCESS",
+        "strategy_id": req.strategy_id,
+        "auto_trade": req.auto_trade,
+        "evaluated_count": len(results),
+        "trades_executed": trades_executed,
+        "results": results,
+        "wallet": wallet_summary["portfolio"],
+    }
+
+
+_running_strategies: dict[str, dict[str, Any]] = {}
+_running_lock = threading.Lock()
+
+
+def _serialize_session(session: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in session.items() if k != "stop_event"}
+
+
+def _run_strategy_cycle(session_id: str, req: StartStrategyRequest) -> Optional[dict[str, Any]]:
+    try:
+        res = execute_strategy_trade(req)
+    except Exception as e:
+        with _running_lock:
+            sess = _running_strategies.get(session_id)
+            if sess:
+                sess["last_run_at"] = datetime.now(timezone.utc).isoformat()
+                sess["last_error"] = str(e)
+        return None
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with _running_lock:
+        sess = _running_strategies.get(session_id)
+        if not sess:
+            return res
+        sess["last_run_at"] = now_iso
+        sess["last_error"] = None
+        sess["evaluations_count"] += 1
+        sess["trades_executed"] += res.get("trades_executed", 0)
+        signals = [f"{r['symbol']}: {r['signal']}" for r in res.get("results", [])]
+        if signals:
+            sess["last_signal"] = ", ".join(signals)
+        for r in res.get("results", []):
+            trade = r.get("trade")
+            if trade and trade.get("status") == "SUCCESS":
+                order = trade.get("order", {})
+                fill = trade.get("fill", {})
+                sess["trades"].insert(0, {
+                    "order_id": order.get("order_id"),
+                    "fill_id": fill.get("fill_id"),
+                    "symbol": order.get("symbol"),
+                    "side": order.get("side"),
+                    "quantity": order.get("quantity"),
+                    "price": fill.get("executed_price") or order.get("price"),
+                    "total_fee": fill.get("total_fee", "0.0000"),
+                    "timestamp": now_iso,
+                })
+    return res
+
+
+def _strategy_worker(session_id: str, req: StartStrategyRequest, stop_event: threading.Event) -> None:
+    # First cycle already ran synchronously in start_running_strategy; subsequent cycles run on interval.
+    first_req = req.model_copy(update={"reset_state": False})
+    while not stop_event.wait(req.interval_seconds):
+        _run_strategy_cycle(session_id, first_req)
+
+
+@app.post("/api/strategy/start")
+def start_running_strategy(req: StartStrategyRequest) -> dict[str, Any]:
+    """
+    Starts a strategy running in the background on a fixed interval and tracks it
+    so the portfolio UI can display executed trades and stop it on demand.
+    """
+    if req.interval_seconds < 1:
+        raise HTTPException(status_code=400, detail="interval_seconds must be at least 1")
+
+    target_symbols = req.symbols if req.symbols else ([req.symbol] if req.symbol else ["RELIANCE.NS"])
+    session_id = f"runstrat_{req.strategy_id}_{int(time.time() * 1000)}"
+    stop_event = threading.Event()
+
+    session = {
+        "session_id": session_id,
+        "strategy_id": req.strategy_id,
+        "symbols": target_symbols,
+        "quantity": req.quantity,
+        "broker": req.broker,
+        "parameters": req.parameters or {},
+        "auto_trade": req.auto_trade,
+        "interval_seconds": req.interval_seconds,
+        "status": "RUNNING",
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "last_run_at": None,
+        "evaluations_count": 0,
+        "trades_executed": 0,
+        "last_signal": None,
+        "last_error": None,
+        "trades": [],
+        "stop_event": stop_event,
+    }
+    with _running_lock:
+        _running_strategies[session_id] = session
+
+    first_res = _run_strategy_cycle(session_id, req)
+    if first_res is None:
+        with _running_lock:
+            err = _running_strategies[session_id].get("last_error", "Initial evaluation failed")
+            _running_strategies[session_id]["status"] = "STOPPED"
+        raise HTTPException(status_code=400, detail=err)
+
+    worker = threading.Thread(target=_strategy_worker, args=(session_id, req, stop_event), daemon=True)
+    worker.start()
+
+    with _running_lock:
+        serialized = _serialize_session(_running_strategies[session_id])
+
+    return {
+        "status": "RUNNING",
+        "session": serialized,
+        "initial_evaluation": first_res,
+    }
+
+
+@app.post("/api/strategy/stop")
+def stop_running_strategy(req: StopStrategyRequest) -> dict[str, Any]:
+    with _running_lock:
+        sess = _running_strategies.get(req.session_id)
+        if not sess:
+            raise HTTPException(status_code=404, detail=f"Strategy session '{req.session_id}' not found")
+        sess["stop_event"].set()
+        sess["status"] = "STOPPED"
+        serialized = _serialize_session(sess)
+    return {"status": "STOPPED", "session": serialized}
+
+
+@app.get("/api/strategy/running")
+def list_running_strategies() -> list[dict[str, Any]]:
+    with _running_lock:
+        sessions = [_serialize_session(s) for s in _running_strategies.values()]
+    sessions.sort(key=lambda s: (s["status"] != "RUNNING", s["started_at"]), reverse=False)
+    return sessions
 
 
 @app.post("/api/test/crash-recovery")

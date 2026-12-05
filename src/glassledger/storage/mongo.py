@@ -370,34 +370,35 @@ class MongoStorage:
         db.price_history.create_index([("dataset_name", ASCENDING), ("ts", ASCENDING)])
 
         # 2. Strategies
+        strategies_validator = {
+            "$jsonSchema": {
+                "bsonType": "object",
+                "required": [
+                    "strategy_id",
+                    "investor_id",
+                    "strategy_type",
+                    "parameters",
+                    "version",
+                    "is_active",
+                ],
+                "properties": {
+                    "strategy_id": {"bsonType": "string"},
+                    "investor_id": {"bsonType": ["int", "long"]},
+                    "strategy_type": {"bsonType": "string"},
+                    "version": {"bsonType": "string"},
+                    "is_active": {"bsonType": "bool"},
+                    "parameters": {"bsonType": "object"},
+                },
+            }
+        }
         if "strategies" not in existing:
             try:
-                db.create_collection(
-                    "strategies",
-                    validator={
-                        "$jsonSchema": {
-                            "bsonType": "object",
-                            "required": [
-                                "strategy_id",
-                                "investor_id",
-                                "strategy_type",
-                                "parameters",
-                                "version",
-                                "is_active",
-                            ],
-                            "properties": {
-                                "strategy_id": {"bsonType": "string"},
-                                "investor_id": {"bsonType": ["int", "long"]},
-                                "strategy_type": {
-                                    "enum": ["MA_CROSSOVER", "RSI_THRESHOLD"]
-                                },
-                                "version": {"bsonType": "string"},
-                                "is_active": {"bsonType": "bool"},
-                                "parameters": {"bsonType": "object"},
-                            },
-                        }
-                    },
-                )
+                db.create_collection("strategies", validator=strategies_validator)
+            except Exception:
+                pass
+        else:
+            try:
+                db.command("collMod", "strategies", validator=strategies_validator)
             except Exception:
                 pass
         db.strategies.create_index([("strategy_id", ASCENDING)], unique=True)
@@ -534,3 +535,28 @@ class MongoStorage:
     def get_strategy(self, strategy_id: str) -> Optional[dict[str, Any]]:
         doc = self.db.strategies.find_one({"strategy_id": strategy_id}, {"_id": 0})
         return _from_bson(doc) if doc else None
+
+    def list_strategies(self) -> list[dict[str, Any]]:
+        cursor = self.db.strategies.find({}, {"_id": 0})
+        return [_from_bson(doc) for doc in cursor]
+
+    def get_strategy_state(self, strategy_id: str, symbol: str) -> dict[str, Any]:
+        key = f"{strategy_id}::{symbol}"
+        doc = self.db.strategy_states.find_one({"state_key": key}, {"_id": 0})
+        if doc and isinstance(doc.get("state"), dict):
+            return _from_bson(doc["state"])
+        return {}
+
+    def save_strategy_state(self, strategy_id: str, symbol: str, state: dict[str, Any]) -> None:
+        key = f"{strategy_id}::{symbol}"
+        self.db.strategy_states.replace_one(
+            {"state_key": key},
+            {
+                "state_key": key,
+                "strategy_id": strategy_id,
+                "symbol": symbol,
+                "state": _to_bson(state),
+                "updated_at": datetime.now(timezone.utc),
+            },
+            upsert=True,
+        )

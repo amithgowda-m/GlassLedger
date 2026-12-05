@@ -12,9 +12,10 @@ from glassledger.domain.models import (
     Signal,
     Tick,
 )
-from glassledger.domain.strategies import get_strategy
+from glassledger.domain.strategies import BaseStrategy, get_strategy
 from glassledger.engine.broker import BrokerAdapter, get_broker
 from glassledger.engine.sequencer import Sequencer
+from glassledger.engine.strategy_loader import load_strategy_from_source
 from glassledger.storage.mongo import MongoStorage
 from glassledger.storage.postgres import PostgresStorage
 
@@ -22,20 +23,47 @@ from glassledger.storage.postgres import PostgresStorage
 DEFAULT_PARAMETERS = {
     "RSI_THRESHOLD": {"period": 14, "oversold": "30.0000", "overbought": "70.0000"},
     "MA_CROSSOVER": {"fast_period": 10, "slow_period": 30},
+    "TREND_FOLLOWING": {"period": 200},
+    "MOMENTUM": {"lookback": 60, "threshold": "0.05"},
+    "DCA": {"interval": 1, "investment_amount": "1000"},
 }
 
 
 def resolve_strategy(mongo: MongoStorage, strategy_id: str) -> tuple[str, dict[str, Any]]:
     """
     Strategy type and parameters for a strategy id: from the strategies collection if registered,
-    otherwise a default chosen by name ("rsi" in the id means RSI, anything else MA crossover).
+    otherwise a default chosen by built-in alias/name.
     Used by both the runner and replay, so a replay evaluates exactly what the run evaluated.
     """
     doc = mongo.get_strategy(strategy_id)
     if doc:
-        return doc["strategy_type"], doc.get("parameters", {})
-    strategy_type = "RSI_THRESHOLD" if "rsi" in strategy_id.lower() else "MA_CROSSOVER"
-    return strategy_type, dict(DEFAULT_PARAMETERS[strategy_type])
+        stype = doc.get("strategy_type") or doc.get("class_name") or strategy_id
+        params = doc.get("parameters") or doc.get("default_parameters") or {}
+        return stype, params
+    try:
+        builtin = get_strategy(strategy_id)
+        stype = builtin.strategy_type
+        return stype, dict(DEFAULT_PARAMETERS.get(stype, {}))
+    except ValueError:
+        strategy_type = "RSI_THRESHOLD" if "rsi" in strategy_id.lower() else "MA_CROSSOVER"
+        return strategy_type, dict(DEFAULT_PARAMETERS[strategy_type])
+
+
+def resolve_strategy_instance(mongo: MongoStorage, strategy_id: str) -> tuple[BaseStrategy, dict[str, Any]]:
+    """
+    Resolves a BaseStrategy instance and its parameters from either MongoDB (including
+    user-submitted custom strategies with source_code) or the built-in STRATEGY_REGISTRY.
+    """
+    doc = mongo.get_strategy(strategy_id)
+    if doc:
+        params = doc.get("parameters") or doc.get("default_parameters") or {}
+        if doc.get("source_code") and doc.get("class_name"):
+            instance = load_strategy_from_source(doc["source_code"], doc["class_name"])
+            return instance, dict(params)
+        stype = doc.get("strategy_type") or strategy_id
+        return get_strategy(stype), dict(params)
+    strategy_type, params = resolve_strategy(mongo, strategy_id)
+    return get_strategy(strategy_type), params
 
 
 class Runner:
@@ -63,9 +91,7 @@ class Runner:
         Enforces FR-12 Write Ordering: Mongo decision envelope logged FIRST,
         followed by PostgreSQL atomic order reservation and settlement.
         """
-        strategy_type, parameters = resolve_strategy(self.mongo, strategy_id)
-
-        strategy = get_strategy(strategy_type)
+        strategy, parameters = resolve_strategy_instance(self.mongo, strategy_id)
         ticks = self.mongo.get_ticks(dataset_name)
         if not ticks:
             # Auto-bootstrap baseline_ticks if synthetic_ticks.csv exists
@@ -104,6 +130,7 @@ class Runner:
             for seq, tick in tick_stream:
                 # 1. Pure VM evaluation
                 new_state, signal, snapshot = strategy.evaluate(state, tick, parameters)
+                signal = signal or Signal.HOLD
                 state = new_state
                 ticks_evaluated += 1
 
