@@ -401,6 +401,24 @@
         </table>
       </div>
 
+      <!-- Running strategies -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>Running strategies</span>
+            <span class="badge badge-cyan" id="runningStratBadge">0 active</span>
+          </div>
+          <div style="display:flex; gap:0.5rem; align-items:center;">
+            <button class="btn btn-secondary btn-sm" onclick="loadRunningStrategies()">Refresh</button>
+          </div>
+        </div>
+        <div id="runningStrategiesList">
+          <div style="text-align:center; color:var(--text-muted); padding:1.5rem;">
+            No strategies running yet. Start one from <strong>Market data → Apply strategy</strong>.
+          </div>
+        </div>
+      </div>
+
       <!-- Capital summary -->
       <div class="panel">
         <div class="panel-header">
@@ -444,6 +462,7 @@
           </div>
           <div style="display:flex; gap:0.75rem;">
             <button class="btn btn-secondary" onclick="loadMarketData()">Refresh quotes</button>
+            <button class="btn btn-secondary" onclick="openStrategyTradeModal()">Apply strategy</button>
             <button class="btn" onclick="ingestLiveTicks()">Save quotes as ticks</button>
           </div>
         </div>
@@ -527,6 +546,76 @@
 
         <button class="btn" style="width:100%; justify-content:center;" onclick="submitVirtualTrade()">Place trade</button>
         <div id="tradeModalFeedback" style="margin-top:0.75rem;"></div>
+      </div>
+    </div>
+
+    <!-- Algorithmic Strategy Auto-Trade dialog -->
+    <div id="strategyTradeModal" style="display:none; position:fixed; z-index:9999; top:0; left:0; width:100%; height:100%; background:rgba(24, 32, 29, 0.45); justify-content:center; align-items:center;">
+      <div class="panel" style="max-width:580px; width:92%; max-height:90vh; overflow-y:auto; border-color:var(--accent-purple);">
+        <div class="panel-header">
+          <div class="panel-title">Apply algorithmic strategy</div>
+          <button class="btn btn-secondary" onclick="closeStrategyTradeModal()" style="padding:0.2rem 0.6rem;">Close</button>
+        </div>
+        <p style="color:var(--text-muted); font-size:0.8rem; margin-bottom:1rem;">
+          Evaluates the selected strategy against live market prices and automatically places &amp; settles portfolio trades when it signals <strong>BUY</strong> or <strong>SELL</strong>.
+        </p>
+
+        <div class="form-group">
+          <label style="font-size:0.8rem; color:var(--text-muted);">Strategy</label>
+          <select id="autoStratSelect" onchange="onAutoStrategyChange()">
+            <option value="momentum_v1">Price momentum (momentum_v1)</option>
+          </select>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+          <div class="form-group">
+            <label style="font-size:0.8rem; color:var(--text-muted);">Symbol (or ALL for watchlist)</label>
+            <input type="text" id="autoStratSymbol" value="RELIANCE.NS" style="font-weight:700; color:var(--accent-cyan);" />
+          </div>
+          <div class="form-group">
+            <label style="font-size:0.8rem; color:var(--text-muted);">Quantity per trade</label>
+            <input type="number" id="autoStratQty" value="10" min="1" />
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+          <div class="form-group">
+            <label style="font-size:0.8rem; color:var(--text-muted);">Price override (optional, ₹)</label>
+            <input type="number" id="autoStratPrice" step="0.05" placeholder="Live quote" />
+          </div>
+          <div class="form-group">
+            <label style="font-size:0.8rem; color:var(--text-muted);">Fee schedule</label>
+            <select id="autoStratBroker">
+              <option value="paper">Paper broker (standard charges)</option>
+              <option value="shoonya">Shoonya fee schedule (no brokerage)</option>
+              <option value="dhan">Dhan fee schedule (no delivery brokerage)</option>
+              <option value="kite">Kite fee schedule (retail)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label style="font-size:0.8rem; color:var(--text-muted);">Strategy parameters (JSON)</label>
+          <textarea id="autoStratParams" rows="2" style="font-family:var(--font-mono); font-size:0.78rem;">{}</textarea>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:0.6rem; margin-bottom:1rem; padding:0.65rem 0.85rem; background:var(--surface-sunk); border:1px solid var(--border-subtle); border-radius:8px;">
+          <input type="checkbox" id="autoStratAllowTrade" checked style="width:auto;" />
+          <label for="autoStratAllowTrade" style="font-size:0.82rem; margin:0; cursor:pointer;">
+            Allow strategy to automatically place &amp; settle trades on BUY / SELL signals
+          </label>
+        </div>
+
+        <div style="display:flex; gap:0.75rem; align-items:center; margin-bottom:0.5rem;">
+          <button class="btn" style="flex:1; justify-content:center;" onclick="executeStrategyTrade(false)">Run once</button>
+          <select id="autoStratInterval" style="width:auto;">
+            <option value="15000">Every 15s</option>
+            <option value="30000" selected>Every 30s</option>
+            <option value="60000">Every 60s</option>
+          </select>
+          <button id="btnAutoStratToggle" class="btn btn-secondary" onclick="toggleAutoStrategyTimer()">Start auto-run</button>
+        </div>
+        <div id="strategyTradeFeedback" style="margin-top:0.75rem;"></div>
       </div>
     </div>
 
@@ -618,11 +707,15 @@ from glassledger.domain.models import Signal, Tick
 from glassledger.domain.strategies.base import BaseStrategy
 
 class MomentumStrategy(BaseStrategy):
+    @property
+    def strategy_type(self) -> str:
+        return "MOMENTUM"
+
     def evaluate(self, state, event, params):
         new_state = dict(state)
         price = event.price
         threshold = Decimal(str(params.get("threshold", "2850.0000")))
-        signal = None
+        signal = Signal.HOLD
         if price > threshold:
             signal = Signal.BUY
         return new_state, signal, {"threshold": str(threshold), "current_price": str(price)}
@@ -808,7 +901,7 @@ class MomentumStrategy(BaseStrategy):
       const targetBtn = document.querySelector(`.nav-btn[onclick*="${tabId}"]`);
       if (targetBtn) targetBtn.classList.add('active');
 
-      if (tabId === 'dashboard') { loadOverview(); loadWallet(); }
+      if (tabId === 'dashboard') { loadOverview(); loadWallet(); loadRunningStrategies(); }
       if (tabId === 'marketdata') loadMarketData();
       if (tabId === 'ledger') loadJournal();
       if (tabId === 'simulations') {
@@ -1145,8 +1238,9 @@ class MomentumStrategy(BaseStrategy):
               <td style="color:var(--text-muted);">${inr(q.previous_close, {currency: q.currency})}</td>
               <td style="color:${color}; font-weight:600;">${q.change} (${q.change_pct})</td>
               <td>${q.volume.toLocaleString('en-IN')}</td>
-              <td>
+              <td style="display:flex; gap:0.4rem;">
                 <button class="btn btn-sm" style="padding:0.3rem 0.75rem; font-size:0.75rem;" onclick="openTradeModal('${q.symbol}', '${q.price}')">Trade</button>
+                <button class="btn btn-sm btn-secondary" style="padding:0.3rem 0.65rem; font-size:0.75rem;" onclick="openStrategyTradeModal('${q.symbol}', '${q.price}')">Strategy</button>
               </td>
             </tr>
           `;
@@ -1223,14 +1317,21 @@ class MomentumStrategy(BaseStrategy):
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({ strategy_id: stratId, name: "Custom " + className, class_name: className, code }),
         });
-        const data = await res.json();
+        const rawText = await res.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error(rawText || `HTTP ${res.status}`);
+        }
         if (res.ok) {
           fb.innerHTML = `
             <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:1rem; border-radius:8px;">
               <h4 style="color:var(--accent-green);">Strategy registered</h4>
-              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.strategy_id} is saved and can be selected under Simulations.</p>
+              <p style="color:var(--text-main); font-size:0.85rem; margin-top:0.4rem;">${data.strategy_id} is saved and can be selected under Market Data (Apply strategy) and Simulations.</p>
             </div>
           `;
+          loadAvailableStrategies();
         } else {
           fb.innerHTML = `<div style="color:var(--accent-rose);">Error: ${data.detail}</div>`;
         }
@@ -1596,9 +1697,329 @@ class MomentumStrategy(BaseStrategy):
       }
     }
 
+    // Strategy catalog & Algorithmic Auto-Trade
+    let availableStrategiesCache = [];
+    let autoStratTimer = null;
+
+    async function loadAvailableStrategies() {
+      try {
+        const res = await fetch('/api/strategies');
+        const list = await res.json();
+        availableStrategiesCache = list;
+
+        const simSel = document.getElementById('simStrategy');
+        const autoSel = document.getElementById('autoStratSelect');
+        const prevSim = simSel ? simSel.value : '';
+        const prevAuto = autoSel ? autoSel.value : '';
+
+        if (simSel) {
+          simSel.innerHTML = list.map(s => `<option value="${s.strategy_id}">${s.name}</option>`).join('');
+          if (prevSim && list.some(s => s.strategy_id === prevSim)) simSel.value = prevSim;
+        }
+        if (autoSel) {
+          autoSel.innerHTML = list.map(s => `<option value="${s.strategy_id}">${s.name}</option>`).join('');
+          if (prevAuto && list.some(s => s.strategy_id === prevAuto)) autoSel.value = prevAuto;
+          onAutoStrategyChange();
+        }
+      } catch (err) {
+        console.error('Failed to load strategies', err);
+      }
+    }
+
+    function onAutoStrategyChange() {
+      const sid = document.getElementById('autoStratSelect').value;
+      const found = availableStrategiesCache.find(s => s.strategy_id === sid);
+      const paramsEl = document.getElementById('autoStratParams');
+      if (found && paramsEl) {
+        paramsEl.value = JSON.stringify(found.default_parameters || {});
+      }
+    }
+
+    function openStrategyTradeModal(symbol, price) {
+      if (symbol) document.getElementById('autoStratSymbol').value = symbol;
+      document.getElementById('autoStratPrice').value = price || '';
+      document.getElementById('strategyTradeFeedback').innerHTML = '';
+      document.getElementById('strategyTradeModal').style.display = 'flex';
+      if (availableStrategiesCache.length === 0) loadAvailableStrategies();
+    }
+
+    function closeStrategyTradeModal() {
+      document.getElementById('strategyTradeModal').style.display = 'none';
+    }
+
+    async function toggleAutoStrategyTimer() {
+      const strategyId = document.getElementById('autoStratSelect').value;
+      const rawSymbol = document.getElementById('autoStratSymbol').value.trim();
+      const qty = parseInt(document.getElementById('autoStratQty').value) || 10;
+      const priceVal = document.getElementById('autoStratPrice').value.trim();
+      const broker = document.getElementById('autoStratBroker').value;
+      const allowTrade = document.getElementById('autoStratAllowTrade').checked;
+      const intervalSec = Math.max(1, Math.round((parseInt(document.getElementById('autoStratInterval').value) || 30000) / 1000));
+      const fb = document.getElementById('strategyTradeFeedback');
+
+      let parsedParams = {};
+      try {
+        const rawParams = document.getElementById('autoStratParams').value.trim();
+        if (rawParams) parsedParams = JSON.parse(rawParams);
+      } catch (e) {
+        fb.innerHTML = `<div style="color:var(--accent-rose);">Invalid parameters JSON: ${e.message}</div>`;
+        return;
+      }
+
+      const payload = {
+        strategy_id: strategyId,
+        quantity: qty,
+        broker,
+        parameters: parsedParams,
+        auto_trade: allowTrade,
+        interval_seconds: intervalSec,
+      };
+      if (rawSymbol.toUpperCase() === 'ALL') {
+        payload.symbols = ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'AAPL', 'TSLA'];
+      } else {
+        payload.symbol = rawSymbol || 'RELIANCE.NS';
+        if (priceVal) payload.price = priceVal;
+      }
+
+      fb.innerHTML = '<div style="color:var(--accent-cyan);">Starting background strategy…</div>';
+      try {
+        const res = await fetch('/api/strategy/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          fb.innerHTML = `<div style="color:var(--accent-rose);">Error: ${data.detail}</div>`;
+          return;
+        }
+        const sess = data.session;
+        fb.innerHTML = `
+          <div style="background:rgba(30, 123, 74, 0.15); border:1px solid var(--accent-green); padding:0.85rem; border-radius:8px; font-size:0.825rem;">
+            <h4 style="color:var(--accent-green); margin-bottom:0.35rem;">Strategy running in background</h4>
+            <div><strong>${sess.strategy_id}</strong> on <strong>${(sess.symbols || []).join(', ')}</strong> every <strong>${sess.interval_seconds}s</strong></div>
+            <div>Evaluations: <strong>${sess.evaluations_count}</strong> · Trades executed: <strong>${sess.trades_executed}</strong> · Last signal: <strong>${sess.last_signal || 'HOLD'}</strong></div>
+            <div style="margin-top:0.6rem; display:flex; gap:0.5rem;">
+              <button class="btn btn-sm" onclick="switchTab('dashboard'); closeStrategyTradeModal();" style="padding:0.3rem 0.6rem; font-size:0.75rem;">View in Portfolio</button>
+            </div>
+          </div>`;
+        loadOverview();
+        loadWallet();
+        loadRunningStrategies();
+      } catch (err) {
+        fb.innerHTML = `<div style="color:var(--accent-rose);">Failed to start strategy: ${err}</div>`;
+      }
+    }
+
+    let portfolioRefreshTimer = null;
+
+    async function loadRunningStrategies() {
+      const container = document.getElementById('runningStrategiesList');
+      const badge = document.getElementById('runningStratBadge');
+      if (!container) return;
+
+      try {
+        const res = await fetch('/api/strategy/running');
+        const sessions = await res.json();
+        const activeCount = sessions.filter(s => s.status === 'RUNNING').length;
+
+        if (badge) {
+          badge.innerText = `${activeCount} active`;
+          badge.className = activeCount > 0 ? 'badge badge-green' : 'badge badge-cyan';
+        }
+
+        if (activeCount > 0 && !portfolioRefreshTimer) {
+          portfolioRefreshTimer = setInterval(() => {
+            const dashActive = document.getElementById('tab-dashboard')?.classList.contains('active');
+            if (dashActive) {
+              loadRunningStrategies();
+              loadOverview();
+              loadWallet();
+            }
+          }, 10000);
+        } else if (activeCount === 0 && portfolioRefreshTimer) {
+          clearInterval(portfolioRefreshTimer);
+          portfolioRefreshTimer = null;
+        }
+
+        if (!sessions.length) {
+          container.innerHTML = `
+            <div style="text-align:center; color:var(--text-muted); padding:1.5rem;">
+              No strategies running yet. Start one from <strong>Market data → Apply strategy</strong>.
+            </div>`;
+          return;
+        }
+
+        container.innerHTML = sessions.map(s => {
+          const isRunning = s.status === 'RUNNING';
+          const statusBadge = isRunning
+            ? '<span class="badge badge-green">RUNNING</span>'
+            : '<span class="badge badge-purple">STOPPED</span>';
+          const stopBtn = isRunning
+            ? `<button class="btn btn-danger btn-sm" style="padding:0.25rem 0.7rem; font-size:0.75rem;" onclick="stopRunningStrategy('${s.session_id}')">Stop</button>`
+            : '';
+
+          const trades = s.trades || [];
+          const tradesHtml = trades.length
+            ? `<table style="margin-top:0.75rem; font-size:0.8rem;">
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Side</th>
+                    <th>Qty</th>
+                    <th>Price</th>
+                    <th>Charges</th>
+                    <th>Fill</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${trades.map(t => `
+                    <tr>
+                      <td><strong>${t.symbol}</strong></td>
+                      <td style="font-weight:700; color:${t.side === 'BUY' ? 'var(--accent-green)' : 'var(--accent-rose)'};">${t.side}</td>
+                      <td>${t.quantity}</td>
+                      <td>₹${t.price}</td>
+                      <td>₹${t.total_fee}</td>
+                      <td style="font-family:var(--font-mono); font-size:0.72rem;">${compactId(t.fill_id || t.order_id || '', 8, 8)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>`
+            : `<div style="font-size:0.78rem; color:var(--text-muted); margin-top:0.5rem;">No trades executed under this strategy yet.</div>`;
+
+          return `
+            <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:1rem; margin-bottom:0.75rem; background:var(--surface-sunk);">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                <div style="display:flex; align-items:center; gap:0.6rem;">
+                  <strong>${s.strategy_id}</strong>
+                  ${statusBadge}
+                  <span style="font-size:0.8rem; color:var(--text-muted);">${(s.symbols || []).join(', ')} · Qty ${s.quantity} · Every ${s.interval_seconds}s</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:0.75rem;">
+                  <span style="font-size:0.78rem; color:var(--text-muted);">
+                    Evaluations: <strong>${s.evaluations_count}</strong> · Trades: <strong>${s.trades_executed}</strong> · Last: <strong>${s.last_signal || '—'}</strong>
+                  </span>
+                  ${stopBtn}
+                </div>
+              </div>
+              ${s.last_error ? `<div style="color:var(--accent-rose); font-size:0.78rem; margin-top:0.35rem;">Last error: ${s.last_error}</div>` : ''}
+              ${tradesHtml}
+            </div>`;
+        }).join('');
+      } catch (err) {
+        console.error('Failed to load running strategies', err);
+      }
+    }
+
+    async function stopRunningStrategy(sessionId) {
+      try {
+        const res = await fetch('/api/strategy/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: sessionId }),
+        });
+        if (res.ok) {
+          loadRunningStrategies();
+        }
+      } catch (err) {
+        console.error('Failed to stop strategy', err);
+      }
+    }
+
+    async function executeStrategyTrade(resetState) {
+      const strategyId = document.getElementById('autoStratSelect').value;
+      const rawSymbol = document.getElementById('autoStratSymbol').value.trim();
+      const qty = parseInt(document.getElementById('autoStratQty').value) || 10;
+      const priceVal = document.getElementById('autoStratPrice').value.trim();
+      const broker = document.getElementById('autoStratBroker').value;
+      const allowTrade = document.getElementById('autoStratAllowTrade').checked;
+      const fb = document.getElementById('strategyTradeFeedback');
+
+      let parsedParams = {};
+      try {
+        const rawParams = document.getElementById('autoStratParams').value.trim();
+        if (rawParams) parsedParams = JSON.parse(rawParams);
+      } catch (e) {
+        fb.innerHTML = `<div style="color:var(--accent-rose);">Invalid parameters JSON: ${e.message}</div>`;
+        return;
+      }
+
+      const payload = {
+        strategy_id: strategyId,
+        quantity: qty,
+        broker,
+        parameters: parsedParams,
+        auto_trade: allowTrade,
+        reset_state: !!resetState,
+      };
+      if (rawSymbol.toUpperCase() === 'ALL') {
+        payload.symbols = ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'AAPL', 'TSLA'];
+      } else {
+        payload.symbol = rawSymbol || 'RELIANCE.NS';
+        if (priceVal) payload.price = priceVal;
+      }
+
+      fb.innerHTML = '<div style="color:var(--accent-cyan);">Evaluating strategy…</div>';
+      try {
+        const res = await fetch('/api/strategy/execute-trade', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          fb.innerHTML = `<div style="color:var(--accent-rose); background:rgba(179, 38, 30, 0.1); padding:0.6rem; border-radius:6px;">Error: ${data.detail}</div>`;
+          return;
+        }
+        const cards = (data.results || []).map(r => {
+          const sigColor = r.signal === 'BUY' ? 'var(--accent-green)' : (r.signal === 'SELL' ? 'var(--accent-rose)' : 'var(--text-muted)');
+          let tradeHtml = `<div style="color:var(--text-muted); font-size:0.8rem;">${r.message || 'No trade placed.'}</div>`;
+          if (r.trade) {
+            if (r.trade.status === 'SUCCESS') {
+              tradeHtml = `
+                <div style="font-size:0.8rem; margin-top:0.35rem;">
+                  <strong>Auto-Trade Settled:</strong> Fill <code>${compactId(r.trade.fill.fill_id, 8, 8)}</code> @ ₹${r.trade.fill.executed_price} · Charges: ₹${r.trade.fill.total_fee}
+                </div>`;
+            } else {
+              tradeHtml = `<div style="color:var(--accent-rose); font-size:0.8rem; margin-top:0.35rem;">Order ${r.trade.status}: ${r.trade.reason || ''}</div>`;
+            }
+          }
+          return `
+            <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:0.75rem; margin-bottom:0.5rem; background:var(--surface-sunk);">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>${r.symbol} @ ₹${r.price}</strong>
+                <span style="font-weight:700; color:${sigColor};">${r.signal}</span>
+              </div>
+              <div style="font-family:var(--font-mono); font-size:0.72rem; color:var(--text-muted); margin-top:0.25rem;">
+                Indicators: ${JSON.stringify(r.indicators || {})}
+              </div>
+              ${tradeHtml}
+            </div>`;
+        }).join('');
+
+        fb.innerHTML = `
+          <div>
+            ${cards}
+            <div style="font-size:0.8rem; margin-top:0.4rem;">
+              Net assets: <strong>₹${data.wallet.total_net_assets}</strong> · NAV per unit: <strong>₹${data.wallet.nav_per_unit}</strong>
+            </div>
+            <div style="margin-top:0.6rem; display:flex; gap:0.5rem;">
+              <button class="btn btn-sm" onclick="switchTab('dashboard'); closeStrategyTradeModal();" style="padding:0.3rem 0.6rem; font-size:0.75rem;">View portfolio</button>
+              <button class="btn btn-sm btn-secondary" onclick="switchTab('ledger'); closeStrategyTradeModal();" style="padding:0.3rem 0.6rem; font-size:0.75rem;">Open ledger</button>
+            </div>
+          </div>`;
+        loadOverview();
+        loadWallet();
+      } catch (err) {
+        fb.innerHTML = `<div style="color:var(--accent-rose);">Network error: ${err}</div>`;
+      }
+    }
+
     // Initial load; ?tab=<name> (and ?sub=<name> for Simulations) opens a tab directly
     loadOverview();
     loadWallet();
+    loadAvailableStrategies();
+    loadRunningStrategies();
     (() => {
       const q = new URLSearchParams(location.search);
       if (q.get('tab')) switchTab(q.get('tab'));

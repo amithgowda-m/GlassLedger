@@ -21,6 +21,10 @@ class Signal(StrEnum):
 class StrategyType(StrEnum):
     MA_CROSSOVER = "MA_CROSSOVER"
     RSI_THRESHOLD = "RSI_THRESHOLD"
+    TREND_FOLLOWING = "TREND_FOLLOWING"
+    MOMENTUM = "MOMENTUM"
+    DCA = "DCA"
+    CUSTOM = "CUSTOM"
 
 
 class OrderSide(StrEnum):
