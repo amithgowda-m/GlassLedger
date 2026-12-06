@@ -590,16 +590,6 @@
           <input type="text" id="tradeSymbol" readonly style="font-weight:700; color:var(--accent-cyan);" />
         </div>
 
-        <div style="display:flex; gap:0.75rem; align-items:flex-end; margin-bottom:1rem; padding:0.85rem; background:var(--surface-sunk); border:1px solid var(--border-subtle); border-radius:8px;">
-          <div class="form-group" style="flex:1; margin-bottom:0;">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Load existing strategy to edit</label>
-            <select id="studioLoadSelect">
-              <option value="momentum_v1">Price momentum (momentum_v1)</option>
-            </select>
-          </div>
-          <button class="btn btn-secondary" onclick="loadStrategyIntoStudio()">Load code</button>
-        </div>
-
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
           <div class="form-group">
             <label style="font-size:0.8rem; color:var(--text-muted);">Quantity</label>
@@ -657,16 +647,6 @@
           </select>
         </div>
 
-        <div style="display:flex; gap:0.75rem; align-items:flex-end; margin-bottom:1rem; padding:0.85rem; background:var(--surface-sunk); border:1px solid var(--border-subtle); border-radius:8px;">
-          <div class="form-group" style="flex:1; margin-bottom:0;">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Load existing strategy to edit</label>
-            <select id="studioLoadSelect">
-              <option value="momentum_v1">Price momentum (momentum_v1)</option>
-            </select>
-          </div>
-          <button class="btn btn-secondary" onclick="loadStrategyIntoStudio()">Load code</button>
-        </div>
-
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
           <div class="form-group">
             <label style="font-size:0.8rem; color:var(--text-muted);">Symbol (or ALL for watchlist)</label>
@@ -676,16 +656,6 @@
             <label style="font-size:0.8rem; color:var(--text-muted);">Quantity per trade</label>
             <input type="number" id="autoStratQty" value="10" min="1" />
           </div>
-        </div>
-
-        <div style="display:flex; gap:0.75rem; align-items:flex-end; margin-bottom:1rem; padding:0.85rem; background:var(--surface-sunk); border:1px solid var(--border-subtle); border-radius:8px;">
-          <div class="form-group" style="flex:1; margin-bottom:0;">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Load existing strategy to edit</label>
-            <select id="studioLoadSelect">
-              <option value="momentum_v1">Price momentum (momentum_v1)</option>
-            </select>
-          </div>
-          <button class="btn btn-secondary" onclick="loadStrategyIntoStudio()">Load code</button>
         </div>
 
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
@@ -877,17 +847,7 @@ class MomentumStrategy(BaseStrategy):
             <input type="text" id="simRunId" value="run_003" />
           </div>
 
-          <div style="display:flex; gap:0.75rem; align-items:flex-end; margin-bottom:1rem; padding:0.85rem; background:var(--surface-sunk); border:1px solid var(--border-subtle); border-radius:8px;">
-          <div class="form-group" style="flex:1; margin-bottom:0;">
-            <label style="font-size:0.8rem; color:var(--text-muted);">Load existing strategy to edit</label>
-            <select id="studioLoadSelect">
-              <option value="momentum_v1">Price momentum (momentum_v1)</option>
-            </select>
-          </div>
-          <button class="btn btn-secondary" onclick="loadStrategyIntoStudio()">Load code</button>
-        </div>
-
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:1rem;">
             <div class="form-group">
               <label style="font-size:0.8rem; color:var(--text-muted);">Strategy</label>
               <select id="simStrategy">

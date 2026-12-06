@@ -41,7 +41,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-pg = PostgresStorage()
+def _ensure_seeded(store: PostgresStorage) -> PostgresStorage:
+    try:
+        if not store.get_investor_account(1):
+            store.run_migrations()
+            store.seed_reference_data()
+    except Exception:
+        try:
+            store.run_migrations()
+            store.seed_reference_data()
+        except Exception:
+            pass
+    return store
+
+
+pg = _ensure_seeded(PostgresStorage())
 mongo = MongoStorage()
 
 
@@ -54,7 +68,7 @@ def get_pg() -> PostgresStorage:
                 pg = candidate
         except Exception:
             pass
-    return pg
+    return _ensure_seeded(pg)
 
 
 def _get_val(row: Any) -> Any:
