@@ -122,6 +122,11 @@ class StopStrategyRequest(BaseModel):
     session_id: str
 
 
+class AddCashRequest(BaseModel):
+    amount: Decimal
+    bank_name: str = "Simulated Bank"
+
+
 @app.get("/api/status")
 def get_system_status() -> dict[str, Any]:
     active_pg = get_pg()
@@ -464,6 +469,36 @@ def get_virtual_wallet_summary() -> dict[str, Any]:
     active_pg = get_pg()
     pm = PortfolioManager(pg=active_pg)
     return pm.get_portfolio_summary(1)
+
+
+@app.post("/api/wallet/add-cash")
+def add_cash_to_wallet(req: AddCashRequest) -> dict[str, Any]:
+    """
+    Adds virtual cash to the investor's cash account from a simulated bank.
+    No real bank transaction is performed; only the virtual cash available to place trades increases,
+    recorded as a balanced double-entry CAPITAL_ADJUSTMENT (CASH Dr / OWNER_EQUITY Cr).
+    """
+    if req.amount <= Decimal("0"):
+        raise HTTPException(status_code=400, detail="Amount must be strictly positive")
+
+    active_pg = get_pg()
+    try:
+        res = active_pg.add_cash(1, req.amount)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to add cash: {e}")
+
+    pm = PortfolioManager(pg=active_pg)
+    wallet_summary = pm.get_portfolio_summary(1)
+    bank_label = (req.bank_name or "Simulated Bank").strip() or "Simulated Bank"
+
+    return {
+        "status": "SUCCESS",
+        "event_id": res["event_id"],
+        "amount_added": str(res["amount_added"]),
+        "bank_name": bank_label,
+        "wallet": wallet_summary["portfolio"],
+        "message": f"Added ₹{res['amount_added']:.2f} from {bank_label} to cash account (simulated).",
+    }
 
 
 @app.get("/api/reconcile")

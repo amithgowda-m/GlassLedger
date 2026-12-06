@@ -5,12 +5,15 @@ from glassledger.domain.models import Tick
 from glassledger.domain.strategies import get_strategy
 from glassledger.engine.strategy_loader import load_strategy_from_source
 from glassledger.web.server import (
+    AddCashRequest,
     StartStrategyRequest,
     StopStrategyRequest,
     StrategyTradeRequest,
     SubmitStrategyRequest,
     ValidateStrategyRequest,
+    add_cash_to_wallet,
     execute_strategy_trade,
+    get_overview,
     list_available_strategies,
     list_running_strategies,
     start_running_strategy,
@@ -240,3 +243,17 @@ def test_running_strategy_lifecycle_and_trades():
     stopped = stop_running_strategy(StopStrategyRequest(session_id=session_id))
     assert stopped["status"] == "STOPPED"
     assert stopped["session"]["status"] == "STOPPED"
+
+
+def test_add_cash_increases_wallet_and_keeps_ledger_balanced():
+    before = get_overview()
+    before_bal = Decimal(str(before["investor"]["wallet_balance"]))
+
+    res = add_cash_to_wallet(AddCashRequest(amount=Decimal("25000.00"), bank_name="HDFC Bank (Simulated)"))
+    assert res["status"] == "SUCCESS"
+    assert Decimal(res["amount_added"]) == Decimal("25000.0000")
+
+    after = get_overview()
+    after_bal = Decimal(str(after["investor"]["wallet_balance"]))
+    assert after_bal == before_bal + Decimal("25000.0000")
+    assert after["journal_totals"]["is_balanced"] is True

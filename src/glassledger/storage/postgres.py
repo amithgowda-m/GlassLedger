@@ -543,6 +543,59 @@ class PostgresStorage:
         )
         return event_id
 
+    def add_cash(self, investor_id: int, amount: Decimal) -> dict[str, Any]:
+        """
+        Adds virtual cash to an investor's cash account via a balanced CAPITAL_ADJUSTMENT
+        journal entry (CASH Dr / OWNER_EQUITY Cr). No real bank transaction is performed.
+        """
+        amt = _dec(amount).quantize(MONEY_Q)
+        if amt <= Decimal("0.0000"):
+            raise ValueError("Deposit amount must be strictly positive")
+        with self.get_connection_context() as conn:
+            with _Cursor(conn) as c:
+                event_id = self._apply_capital_event(c, investor_id, "CAPITAL_ADJUSTMENT", amt)
+                inv = c.run(
+                    "SELECT wallet_balance, reserved_cash FROM investors WHERE investor_id = %s",
+                    (investor_id,),
+                ).one()
+        return {
+            "event_id": event_id,
+            "amount_added": amt,
+            "wallet_balance": _dec(inv["wallet_balance"]),
+            "reserved_cash": _dec(inv["reserved_cash"]),
+        }
+
+    def withdraw_cash(self, investor_id: int, amount: Decimal) -> dict[str, Any]:
+        """
+        Withdraws virtual cash from an investor's cash account via a balanced CAPITAL_ADJUSTMENT
+        journal entry (OWNER_EQUITY Dr / CASH Cr). No real bank transaction is performed.
+        """
+        amt = _dec(amount).quantize(MONEY_Q)
+        if amt <= Decimal("0.0000"):
+            raise ValueError("Withdrawal amount must be strictly positive")
+        with self.get_connection_context() as conn:
+            with _Cursor(conn) as c:
+                inv_before = c.run(
+                    "SELECT wallet_balance, reserved_cash FROM investors WHERE investor_id = %s FOR UPDATE",
+                    (investor_id,),
+                ).one()
+                available = _dec(inv_before["wallet_balance"]) - _dec(inv_before["reserved_cash"])
+                if amt > available:
+                    raise ValueError(
+                        f"Insufficient available cash: available ₹{available:.2f}, requested ₹{amt:.2f}"
+                    )
+                event_id = self._apply_capital_event(c, investor_id, "CAPITAL_ADJUSTMENT", -amt)
+                inv = c.run(
+                    "SELECT wallet_balance, reserved_cash FROM investors WHERE investor_id = %s",
+                    (investor_id,),
+                ).one()
+        return {
+            "event_id": event_id,
+            "amount_withdrawn": amt,
+            "wallet_balance": _dec(inv["wallet_balance"]),
+            "reserved_cash": _dec(inv["reserved_cash"]),
+        }
+
     EXCHANGES = ("NSE", "BSE")
 
     def register_stock(
