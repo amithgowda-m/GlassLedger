@@ -127,10 +127,10 @@ class PortfolioManager:
     def get_portfolio_summary(self, investor_id: int = 1) -> dict[str, Any]:
         inv = self.pg.get_investor_account(investor_id)
         if not inv:
-            wallet_balance = self.INITIAL_VIRTUAL_CAPITAL
+            wallet_balance = Decimal("0.0000")
             reserved_cash = Decimal("0.0000")
         else:
-            wallet_balance = Decimal(str(inv.get("wallet_balance", self.INITIAL_VIRTUAL_CAPITAL)))
+            wallet_balance = Decimal(str(inv.get("wallet_balance", "0.0000")))
             reserved_cash = Decimal(str(inv.get("reserved_cash", "0.0000")))
 
         available_cash = wallet_balance - reserved_cash
@@ -187,8 +187,12 @@ class PortfolioManager:
             h["weight_pct"] = f"{weight:.2f}%"
 
         # Unitized Fund Accounting
-        total_units = self.BASE_UNITS
-        nav_per_unit = (total_net_assets / total_units).quantize(Decimal("0.0001"))
+        if total_net_assets <= Decimal("0.0000"):
+            total_units = Decimal("0.0000")
+            nav_per_unit = Decimal("0.0000")
+        else:
+            total_units = self.BASE_UNITS
+            nav_per_unit = (total_net_assets / total_units).quantize(Decimal("0.0001"))
 
         # Realized P&L from closed trades
         total_pnl = total_net_assets - self.INITIAL_VIRTUAL_CAPITAL

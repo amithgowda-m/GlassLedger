@@ -1,22 +1,31 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from fastapi import HTTPException
+import pytest
+
 from glassledger.domain.models import Tick
 from glassledger.domain.strategies import get_strategy
 from glassledger.engine.strategy_loader import load_strategy_from_source
 from glassledger.web.server import (
+    AddCashRequest,
     StartStrategyRequest,
     StopStrategyRequest,
     StrategyTradeRequest,
     SubmitStrategyRequest,
     ValidateStrategyRequest,
+    WithdrawCashRequest,
+    add_cash_to_wallet,
     execute_strategy_trade,
+    get_overview,
+    get_strategy_source,
     list_available_strategies,
     list_running_strategies,
     start_running_strategy,
     stop_running_strategy,
     submit_custom_strategy,
     validate_custom_strategy,
+    withdraw_cash_from_wallet,
 )
 
 
@@ -240,3 +249,106 @@ def test_running_strategy_lifecycle_and_trades():
     stopped = stop_running_strategy(StopStrategyRequest(session_id=session_id))
     assert stopped["status"] == "STOPPED"
     assert stopped["session"]["status"] == "STOPPED"
+
+
+def test_add_cash_increases_wallet_and_keeps_ledger_balanced():
+    before = get_overview()
+    before_bal = Decimal(str(before["investor"]["wallet_balance"]))
+
+    res = add_cash_to_wallet(AddCashRequest(amount=Decimal("25000.00"), bank_name="HDFC Bank (Simulated)"))
+    assert res["status"] == "SUCCESS"
+    assert Decimal(res["amount_added"]) == Decimal("25000.0000")
+
+    after = get_overview()
+    after_bal = Decimal(str(after["investor"]["wallet_balance"]))
+    assert after_bal == before_bal + Decimal("25000.0000")
+    assert after["journal_totals"]["is_balanced"] is True
+
+
+def test_withdraw_cash_decreases_wallet_and_blocks_overdraw():
+    before = get_overview()
+    before_bal = Decimal(str(before["investor"]["wallet_balance"]))
+
+    res = withdraw_cash_from_wallet(
+        WithdrawCashRequest(amount=Decimal("5000.00"), bank_name="HDFC Bank (Simulated)")
+    )
+    assert res["status"] == "SUCCESS"
+    assert Decimal(res["amount_withdrawn"]) == Decimal("5000.0000")
+
+    after = get_overview()
+    after_bal = Decimal(str(after["investor"]["wallet_balance"]))
+    assert after_bal == before_bal - Decimal("5000.0000")
+    assert after["journal_totals"]["is_balanced"] is True
+
+    with pytest.raises(HTTPException) as exc_info:
+        withdraw_cash_from_wallet(WithdrawCashRequest(amount=after_bal + Decimal("1.00")))
+    assert exc_info.value.status_code == 400
+
+
+def test_load_strategy_source_and_hot_reload_running_instances():
+    # Load built-in strategy source
+    builtin_src = get_strategy_source("dca_v1")
+    assert builtin_src["class_name"] == "DollarCostAveragingStrategy"
+    assert "class DollarCostAveragingStrategy" in builtin_src["code"]
+
+    # Register a custom strategy that initially emits HOLD, then start it for 2 stocks
+    hold_code = """
+from glassledger.domain.models import Signal, Tick
+from glassledger.domain.strategies.base import BaseStrategy
+
+class HotReloadStrat(BaseStrategy):
+    def evaluate(self, state, event, params):
+        return dict(state), Signal.HOLD, {"mode": "hold"}
+"""
+    submit_custom_strategy(
+        SubmitStrategyRequest(
+            strategy_id="hot_reload_v1",
+            name="Hot Reload Test",
+            class_name="HotReloadStrat",
+            code=hold_code,
+        )
+    )
+    loaded = get_strategy_source("hot_reload_v1")
+    assert loaded["is_custom"] is True
+    assert "HotReloadStrat" in loaded["code"]
+
+    started = start_running_strategy(
+        StartStrategyRequest(
+            strategy_id="hot_reload_v1",
+            symbols=["TCS", "INFY"],
+            quantity=1,
+            price=Decimal("100.00"),
+            auto_trade=True,
+            use_history=False,
+            reset_state=True,
+            interval_seconds=60,
+        )
+    )
+    session_id = started["session"]["session_id"]
+    assert started["session"]["trades_executed"] == 0
+
+    # Update the strategy code to emit BUY -> running instance should reload & execute for both stocks
+    buy_code = """
+from glassledger.domain.models import Signal, Tick
+from glassledger.domain.strategies.base import BaseStrategy
+
+class HotReloadStrat(BaseStrategy):
+    def evaluate(self, state, event, params):
+        return dict(state), Signal.BUY, {"mode": "buy"}
+"""
+    updated = submit_custom_strategy(
+        SubmitStrategyRequest(
+            strategy_id="hot_reload_v1",
+            name="Hot Reload Test",
+            class_name="HotReloadStrat",
+            code=buy_code,
+        )
+    )
+    assert updated["reloaded_sessions"] >= 1
+
+    sessions = [s for s in list_running_strategies() if s["session_id"] == session_id]
+    assert len(sessions) == 1
+    assert sessions[0]["trades_executed"] == 2
+    assert {t["symbol"] for t in sessions[0]["trades"]} == {"TCS", "INFY"}
+
+    stop_running_strategy(StopStrategyRequest(session_id=session_id))

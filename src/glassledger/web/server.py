@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal
+import inspect
 import json
 from pathlib import Path
 import subprocess
@@ -40,7 +41,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-pg = PostgresStorage()
+def _ensure_seeded(store: PostgresStorage) -> PostgresStorage:
+    try:
+        if not store.get_investor_account(1):
+            store.run_migrations()
+            store.seed_reference_data()
+    except Exception:
+        try:
+            store.run_migrations()
+            store.seed_reference_data()
+        except Exception:
+            pass
+    return store
+
+
+pg = _ensure_seeded(PostgresStorage())
 mongo = MongoStorage()
 
 
@@ -53,7 +68,7 @@ def get_pg() -> PostgresStorage:
                 pg = candidate
         except Exception:
             pass
-    return pg
+    return _ensure_seeded(pg)
 
 
 def _get_val(row: Any) -> Any:
@@ -120,6 +135,16 @@ class StartStrategyRequest(StrategyTradeRequest):
 
 class StopStrategyRequest(BaseModel):
     session_id: str
+
+
+class AddCashRequest(BaseModel):
+    amount: Decimal
+    bank_name: str = "Simulated Bank"
+
+
+class WithdrawCashRequest(BaseModel):
+    amount: Decimal
+    bank_name: str = "Simulated Bank"
 
 
 @app.get("/api/status")
@@ -466,6 +491,66 @@ def get_virtual_wallet_summary() -> dict[str, Any]:
     return pm.get_portfolio_summary(1)
 
 
+@app.post("/api/wallet/add-cash")
+def add_cash_to_wallet(req: AddCashRequest) -> dict[str, Any]:
+    """
+    Adds virtual cash to the investor's cash account from a simulated bank.
+    No real bank transaction is performed; only the virtual cash available to place trades increases,
+    recorded as a balanced double-entry CAPITAL_ADJUSTMENT (CASH Dr / OWNER_EQUITY Cr).
+    """
+    if req.amount <= Decimal("0"):
+        raise HTTPException(status_code=400, detail="Amount must be strictly positive")
+
+    active_pg = get_pg()
+    try:
+        res = active_pg.add_cash(1, req.amount)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to add cash: {e}")
+
+    pm = PortfolioManager(pg=active_pg)
+    wallet_summary = pm.get_portfolio_summary(1)
+    bank_label = (req.bank_name or "Simulated Bank").strip() or "Simulated Bank"
+
+    return {
+        "status": "SUCCESS",
+        "event_id": res["event_id"],
+        "amount_added": str(res["amount_added"]),
+        "bank_name": bank_label,
+        "wallet": wallet_summary["portfolio"],
+        "message": f"Added ₹{res['amount_added']:.2f} from {bank_label} to cash account (simulated).",
+    }
+
+
+@app.post("/api/wallet/withdraw-cash")
+def withdraw_cash_from_wallet(req: WithdrawCashRequest) -> dict[str, Any]:
+    """
+    Withdraws virtual cash from the investor's cash account to a simulated bank.
+    No real bank transaction is performed; only the virtual cash available to place trades decreases,
+    recorded as a balanced double-entry CAPITAL_ADJUSTMENT (OWNER_EQUITY Dr / CASH Cr).
+    """
+    if req.amount <= Decimal("0"):
+        raise HTTPException(status_code=400, detail="Amount must be strictly positive")
+
+    active_pg = get_pg()
+    try:
+        res = active_pg.withdraw_cash(1, req.amount)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to withdraw cash: {e}")
+
+    pm = PortfolioManager(pg=active_pg)
+    wallet_summary = pm.get_portfolio_summary(1)
+    bank_label = (req.bank_name or "Simulated Bank").strip() or "Simulated Bank"
+
+    return {
+        "status": "SUCCESS",
+        "event_id": res["event_id"],
+        "amount_withdrawn": str(res["amount_withdrawn"]),
+        "bank_name": bank_label,
+        "wallet": wallet_summary["portfolio"],
+        "message": f"Withdrew ₹{res['amount_withdrawn']:.2f} to {bank_label} from cash account (simulated).",
+    }
+
+
 @app.get("/api/reconcile")
 def run_cross_store_reconciliation(run_id: Optional[str] = Query(None)) -> dict[str, Any]:
     """
@@ -713,12 +798,77 @@ def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
         except Exception as e:
             raise HTTPException(status_code=400, detail=f"Failed to save strategy: {e}")
 
+    # Apply updated strategy immediately to all currently running instances for this strategy_id
+    reloaded_sessions = 0
+    matching_sessions: list[tuple[str, StartStrategyRequest]] = []
+    with _running_lock:
+        for sid_key, sess in _running_strategies.items():
+            if sess.get("strategy_id") == req.strategy_id and sess.get("status") == "RUNNING":
+                if req.default_parameters:
+                    sess["parameters"] = dict(req.default_parameters)
+                s_req = StartStrategyRequest(
+                    strategy_id=req.strategy_id,
+                    symbols=list(sess.get("symbols") or ["RELIANCE.NS"]),
+                    quantity=int(sess.get("quantity", 10)),
+                    broker=str(sess.get("broker", "paper")),
+                    parameters=dict(sess.get("parameters") or {}),
+                    auto_trade=bool(sess.get("auto_trade", True)),
+                    interval_seconds=int(sess.get("interval_seconds", 30)),
+                    reset_state=False,
+                )
+                matching_sessions.append((sid_key, s_req))
+
+    for sid_key, s_req in matching_sessions:
+        _run_strategy_cycle(sid_key, s_req)
+        reloaded_sessions += 1
+
     return {
         "status": "REGISTERED",
         "strategy_id": req.strategy_id,
         "name": req.name,
         "strategy_type": instance.strategy_type,
+        "reloaded_sessions": reloaded_sessions,
         "collections_updated": "mongodb:strategies",
+    }
+
+
+@app.get("/api/strategy/{strategy_id}/source")
+def get_strategy_source(strategy_id: str) -> dict[str, Any]:
+    """
+    Returns the editable source code, class name, and default parameters for an existing
+    built-in or custom strategy so it can be loaded into Strategy Studio and updated.
+    """
+    doc = mongo.get_strategy(strategy_id)
+    if doc and doc.get("source_code") and doc.get("class_name"):
+        return {
+            "strategy_id": strategy_id,
+            "name": doc.get("name") or strategy_id,
+            "class_name": doc["class_name"],
+            "code": doc["source_code"],
+            "default_parameters": doc.get("default_parameters") or doc.get("parameters") or {},
+            "is_custom": True,
+        }
+
+    try:
+        strategy, default_params = resolve_strategy_instance(mongo, strategy_id)
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Strategy '{strategy_id}' not found: {e}")
+
+    cls = strategy.__class__
+    src = inspect.getsource(cls)
+    header = (
+        "from decimal import Decimal\n"
+        "from typing import Any, Tuple\n"
+        "from glassledger.domain.models import Signal, Tick\n"
+        "from glassledger.domain.strategies.base import BaseStrategy\n\n\n"
+    )
+    return {
+        "strategy_id": strategy_id,
+        "name": f"{cls.__name__} ({strategy_id})",
+        "class_name": cls.__name__,
+        "code": header + src,
+        "default_parameters": default_params,
+        "is_custom": False,
     }
 
 
