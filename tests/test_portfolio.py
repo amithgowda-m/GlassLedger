@@ -66,7 +66,7 @@ def test_virtual_trade_execution_updates_wallet():
     initial_summary = pm.get_portfolio_summary(1)
     initial_cash = Decimal(initial_summary["portfolio"]["wallet_balance"])
 
-    # Place a virtual BUY trade for 5 AAPL at 150.0000
+    # Place a virtual BUY trade for 5 RELIANCE at 2850.0000
     import uuid
     uid = uuid.uuid4().hex[:8]
     order_id = f"ord_virt_trade_{uid}"
@@ -74,11 +74,11 @@ def test_virtual_trade_execution_updates_wallet():
     order = OrderIntent(
         order_id=order_id,
         investor_id=1,
-        symbol="AAPL",
+        symbol="RELIANCE",
         side=OrderSide.BUY,
         quantity=5,
-        price=Decimal("150.0000"),
-        reserved_amount=Decimal("800.0000"),
+        price=Decimal("2850.0000"),
+        reserved_amount=Decimal("15000.0000"),
         decision_ref="dec_virt_01",
     )
 
@@ -105,6 +105,6 @@ def test_virtual_trade_execution_updates_wallet():
     assert updated_cash < initial_cash
     assert Decimal(updated_summary["portfolio"]["securities_market_value"]) > Decimal("0.00")
 
-    # AAPL must be in holdings
+    # RELIANCE must be in holdings
     symbols_held = [h["symbol"] for h in updated_summary["holdings"]]
-    assert "AAPL" in symbols_held
+    assert "RELIANCE" in symbols_held

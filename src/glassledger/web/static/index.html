@@ -2037,7 +2037,7 @@ class MeanReversion(BaseStrategy):
         interval_seconds: intervalSec,
       };
       if (rawSymbol.toUpperCase() === 'ALL') {
-        payload.symbols = ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'AAPL', 'TSLA'];
+        payload.symbols = ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'HDFCBANK.NS', 'ICICIBANK.NS', 'SBIN.NS', 'ITC.NS', 'LT.NS'];
       } else {
         payload.symbol = rawSymbol || 'RELIANCE.NS';
         if (priceVal) payload.price = priceVal;
@@ -2215,7 +2215,7 @@ class MeanReversion(BaseStrategy):
         reset_state: !!resetState,
       };
       if (rawSymbol.toUpperCase() === 'ALL') {
-        payload.symbols = ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'AAPL', 'TSLA'];
+        payload.symbols = ['RELIANCE.NS', 'TCS.NS', 'INFY.NS', 'HDFCBANK.NS', 'ICICIBANK.NS', 'SBIN.NS', 'ITC.NS', 'LT.NS'];
       } else {
         payload.symbol = rawSymbol || 'RELIANCE.NS';
         if (priceVal) payload.price = priceVal;

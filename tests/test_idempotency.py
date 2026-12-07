@@ -87,7 +87,7 @@ def test_duplicate_fill_has_no_second_effect():
     fill_payload = {
         "fill_id": "fill_test_001",
         "order_id": "ord_test_001",
-        "symbol": "AAPL",
+        "symbol": "RELIANCE",
         "quantity": 10,
         "price": "150.0000",
         "fee": "0.7500",
@@ -95,7 +95,7 @@ def test_duplicate_fill_has_no_second_effect():
     }
 
     # Step 1: Submit reservation
-    ledger.submit_order_intent("ord_test_001", "AAPL", Decimal("1500.7500"))
+    ledger.submit_order_intent("ord_test_001", "RELIANCE", Decimal("1500.7500"))
     assert ledger.reserved_cash == Decimal("1500.7500")
 
     # Step 2: First Execution
@@ -103,13 +103,13 @@ def test_duplicate_fill_has_no_second_effect():
     assert result_1 == "APPLIED"
     assert ledger.wallet_balance == Decimal("8499.2500")
     assert ledger.reserved_cash == Decimal("0.0000")
-    assert ledger.holdings["AAPL"]["quantity"] == 10
+    assert ledger.holdings["RELIANCE"]["quantity"] == 10
     assert len(ledger.journal_entries) == 3
 
     # Capture state snapshot
     snapshot_balance = ledger.wallet_balance
     snapshot_reserved = ledger.reserved_cash
-    snapshot_qty = ledger.holdings["AAPL"]["quantity"]
+    snapshot_qty = ledger.holdings["RELIANCE"]["quantity"]
     snapshot_journal_len = len(ledger.journal_entries)
 
     # Step 3: Duplicate Execution with EXACT same fill_id
@@ -119,5 +119,5 @@ def test_duplicate_fill_has_no_second_effect():
     # Step 4: Verify zero secondary financial mutations
     assert ledger.wallet_balance == snapshot_balance
     assert ledger.reserved_cash == snapshot_reserved
-    assert ledger.holdings["AAPL"]["quantity"] == snapshot_qty
+    assert ledger.holdings["RELIANCE"]["quantity"] == snapshot_qty
     assert len(ledger.journal_entries) == snapshot_journal_len

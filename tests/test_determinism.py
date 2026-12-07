@@ -17,7 +17,7 @@ def generate_test_ticks(n: int = 100) -> list[Tick]:
         ticks.append(
             Tick(
                 event_id=f"t_{i:04d}",
-                symbol="AAPL",
+                symbol="RELIANCE",
                 price=current_price,
                 volume=100,
                 timestamp=base_time,

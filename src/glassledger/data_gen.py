@@ -4,7 +4,7 @@ from decimal import Decimal
 from pathlib import Path
 
 
-def generate_synthetic_dataset(output_path: Path, count: int = 2000, symbol: str = "AAPL") -> None:
+def generate_synthetic_dataset(output_path: Path, count: int = 2000, symbol: str = "RELIANCE") -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     
     # Base timestamp

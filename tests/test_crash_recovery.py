@@ -33,26 +33,26 @@ def test_crash_recovery_aborted_transaction_rollback():
     database_state = {
         "wallet_balance": Decimal("10000.0000"),
         "reserved_cash": Decimal("1500.0000"),
-        "holdings": {"AAPL": {"quantity": 0, "avg_price": Decimal("0.0000")}},
+        "holdings": {"RELIANCE": {"quantity": 0, "avg_price": Decimal("0.0000")}},
         "fills": [],
         "journal_entries": [],
     }
 
     initial_balance = database_state["wallet_balance"]
     initial_reserved = database_state["reserved_cash"]
-    initial_holdings_qty = database_state["holdings"]["AAPL"]["quantity"]
+    initial_holdings_qty = database_state["holdings"]["RELIANCE"]["quantity"]
 
     with pytest.raises(RuntimeError, match="CRASH_INJECTION"):
         with TransactionalContext(database_state):
             database_state["wallet_balance"] -= Decimal("1500.0000")
             database_state["reserved_cash"] -= Decimal("1500.0000")
-            database_state["holdings"]["AAPL"]["quantity"] += 10
-            database_state["holdings"]["AAPL"]["avg_price"] = Decimal("150.0000")
+            database_state["holdings"]["RELIANCE"]["quantity"] += 10
+            database_state["holdings"]["RELIANCE"]["avg_price"] = Decimal("150.0000")
             raise RuntimeError("CRASH_INJECTION: Sudden power loss / SIGKILL during fill settlement")
 
     assert database_state["wallet_balance"] == initial_balance
     assert database_state["reserved_cash"] == initial_reserved
-    assert database_state["holdings"]["AAPL"]["quantity"] == initial_holdings_qty
+    assert database_state["holdings"]["RELIANCE"]["quantity"] == initial_holdings_qty
     assert len(database_state["fills"]) == 0
     assert len(database_state["journal_entries"]) == 0
 
@@ -85,7 +85,7 @@ with pg.get_connection_context() as conn:
     cur = conn.cursor()
     # Mutate balance inside an uncommitted transaction
     cur.execute("UPDATE investors SET wallet_balance = wallet_balance - 5000.0000 WHERE investor_id = 1")
-    cur.execute("INSERT INTO orders (order_id, investor_id, symbol, side, quantity, price, reserved_amount, status, decision_ref, created_at) VALUES ('ord_crash_test', 1, 'AAPL', 'BUY', 10, 150.0000, 1500.0000, 'PENDING', 'dec_crash', NOW())")
+    cur.execute("INSERT INTO orders (order_id, investor_id, symbol, side, quantity, price, reserved_amount, status, decision_ref, created_at) VALUES ('ord_crash_test', 1, 'RELIANCE', 'BUY', 10, 2850.0000, 28500.0000, 'PENDING', 'dec_crash', NOW())")
     sys.stdout.write("MUTATED_AND_LOCKED\\n")
     sys.stdout.flush()
     # Hang indefinitely to await OS SIGKILL

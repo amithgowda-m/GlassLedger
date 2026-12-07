@@ -135,7 +135,7 @@ def test_user_strategies_without_strategy_type_compile_and_pass_purity():
 def test_builtin_new_strategies_registered_and_deterministic():
     tick = Tick(
         event_id="t1",
-        symbol="AAPL",
+        symbol="RELIANCE",
         price=Decimal("100.0000"),
         volume=100,
         timestamp=datetime(2026, 1, 1, 9, 30, tzinfo=timezone.utc),

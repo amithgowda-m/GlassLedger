@@ -624,14 +624,33 @@ class PostgresStorage:
     def _seed_stocks(c: _Cursor) -> None:
         c.run(
             """
-            INSERT INTO stocks (symbol, company_name, sector, current_price)
+            INSERT INTO stocks (symbol, company_name, sector, current_price, exchange)
             VALUES
-                ('RELIANCE', 'Reliance Industries Ltd.', 'Energy', 2850.0000),
-                ('TCS', 'Tata Consultancy Services', 'Technology', 3920.0000),
-                ('INFY', 'Infosys Ltd.', 'Technology', 1840.0000),
-                ('HDFCBANK', 'HDFC Bank Ltd.', 'Banking', 1650.0000),
-                ('AAPL', 'Apple Inc.', 'Technology', 19500.0000)
-            ON CONFLICT (symbol) DO UPDATE SET current_price = EXCLUDED.current_price
+                ('RELIANCE', 'Reliance Industries Ltd.', 'Energy', 2850.0000, 'NSE'),
+                ('TCS', 'Tata Consultancy Services Ltd.', 'Technology', 3920.0000, 'NSE'),
+                ('INFY', 'Infosys Ltd.', 'Technology', 1840.0000, 'NSE'),
+                ('HDFCBANK', 'HDFC Bank Ltd.', 'Banking', 1650.0000, 'NSE'),
+                ('ICICIBANK', 'ICICI Bank Ltd.', 'Banking', 1280.0000, 'NSE'),
+                ('SBIN', 'State Bank of India', 'Banking', 820.0000, 'NSE'),
+                ('BHARTIARTL', 'Bharti Airtel Ltd.', 'Telecom', 1620.0000, 'NSE'),
+                ('ITC', 'ITC Ltd.', 'FMCG', 480.0000, 'NSE'),
+                ('LT', 'Larsen & Toubro Ltd.', 'Infrastructure', 3650.0000, 'NSE'),
+                ('HINDUNILVR', 'Hindustan Unilever Ltd.', 'FMCG', 2480.0000, 'NSE'),
+                ('BAJFINANCE', 'Bajaj Finance Ltd.', 'Finance', 7100.0000, 'NSE'),
+                ('WIPRO', 'Wipro Ltd.', 'Technology', 560.0000, 'NSE'),
+                ('SUNPHARMA', 'Sun Pharmaceutical Industries Ltd.', 'Pharma', 1850.0000, 'NSE'),
+                ('MARUTI', 'Maruti Suzuki India Ltd.', 'Automobile', 11800.0000, 'NSE'),
+                ('TITAN', 'Titan Company Ltd.', 'Consumer Durables', 3350.0000, 'NSE'),
+                ('ADANIENT', 'Adani Enterprises Ltd.', 'Conglomerate', 2450.0000, 'NSE'),
+                ('KOTAKBANK', 'Kotak Mahindra Bank Ltd.', 'Banking', 1780.0000, 'NSE'),
+                ('ASIANPAINT', 'Asian Paints Ltd.', 'Consumer Durables', 2520.0000, 'NSE'),
+                ('AXISBANK', 'Axis Bank Ltd.', 'Banking', 1150.0000, 'NSE'),
+                ('ONGC', 'Oil and Natural Gas Corporation Ltd.', 'Energy', 260.0000, 'NSE')
+            ON CONFLICT (symbol) DO UPDATE SET
+                company_name = EXCLUDED.company_name,
+                sector = EXCLUDED.sector,
+                current_price = EXCLUDED.current_price,
+                exchange = EXCLUDED.exchange
             """
         )
 

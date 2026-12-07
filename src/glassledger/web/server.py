@@ -108,7 +108,16 @@ class SubmitStrategyRequest(BaseModel):
 
 
 class LiveIngestRequest(BaseModel):
-    symbols: list[str] = ["RELIANCE.NS", "TCS.NS", "AAPL", "TSLA"]
+    symbols: list[str] = [
+        "RELIANCE.NS",
+        "TCS.NS",
+        "INFY.NS",
+        "HDFCBANK.NS",
+        "ICICIBANK.NS",
+        "SBIN.NS",
+        "ITC.NS",
+        "LT.NS",
+    ]
     count_per_symbol: int = 3
 
 
@@ -532,7 +541,9 @@ def get_run_replay(run_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/market-data/live")
-def get_live_market_data(symbols: str = Query("RELIANCE.NS,TCS.NS,INFY.NS,AAPL,TSLA")) -> dict[str, Any]:
+def get_live_market_data(
+    symbols: str = Query("RELIANCE.NS,TCS.NS,INFY.NS,HDFCBANK.NS,ICICIBANK.NS,SBIN.NS,BHARTIARTL.NS,ITC.NS,LT.NS,BAJFINANCE.NS")
+) -> dict[str, Any]:
     """
     Free real-time market data quotes from Yahoo Finance v8 chart API.
     Zero broker account or payment required. Supports NSE/BSE and US equities.
@@ -1419,7 +1430,7 @@ pg = PostgresStorage()
 with pg.get_connection_context() as conn:
     cur = conn.cursor()
     cur.execute("UPDATE investors SET wallet_balance = wallet_balance - 5000.0000 WHERE investor_id = 1")
-    cur.execute("INSERT INTO orders (order_id, investor_id, symbol, side, quantity, price, reserved_amount, status, decision_ref, created_at) VALUES ('ord_ui_crash_test', 1, 'AAPL', 'BUY', 10, 150.0000, 1500.0000, 'PENDING', 'dec_ui_crash', NOW())")
+    cur.execute("INSERT INTO orders (order_id, investor_id, symbol, side, quantity, price, reserved_amount, status, decision_ref, created_at) VALUES ('ord_ui_crash_test', 1, 'RELIANCE', 'BUY', 10, 2850.0000, 28500.0000, 'PENDING', 'dec_ui_crash', NOW())")
     sys.stdout.write("MUTATED_AND_LOCKED\\n")
     sys.stdout.flush()
     time.sleep(30)
