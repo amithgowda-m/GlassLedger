@@ -40,9 +40,10 @@ def compute_xirr(
         items.append((dt_days / 365.0, amt))
 
     max_t = items[-1][0]
-    # If duration is very short (e.g. intraday / < 1 day), annualizing with exponent causes extreme distortion.
-    # For very short durations, report the simple return % annualized or simple gain %.
-    if max_t < (1.0 / 365.0):
+    # For short holding periods (< 30 days), annualizing small fee/price changes
+    # (e.g. -0.68% over 1-2 days -> -78% annualized) causes extreme distortion.
+    # Return the simple money-weighted return instead.
+    if max_t < (30.0 / 365.0):
         total_inflow = sum(amt for t, amt in items if amt > 0)
         total_outflow = abs(sum(amt for t, amt in items if amt < 0))
         if total_outflow > 0:
@@ -186,31 +187,24 @@ class PortfolioManager:
             )
             h["weight_pct"] = f"{weight:.2f}%"
 
-        # Unitized Fund Accounting
-        if total_net_assets <= Decimal("0.0000"):
-            total_units = Decimal("0.0000")
-            nav_per_unit = Decimal("0.0000")
-        else:
-            total_units = self.BASE_UNITS
-            nav_per_unit = (total_net_assets / total_units).quantize(Decimal("0.0001"))
-
-        # Realized P&L from closed trades
-        total_pnl = total_net_assets - self.INITIAL_VIRTUAL_CAPITAL
-        total_pnl_pct = ((total_pnl / self.INITIAL_VIRTUAL_CAPITAL) * Decimal("100.00")).quantize(Decimal("0.02"))
-
-        # 3. Build Cashflow History for XIRR
+        # 3. Fetch capital events and fill timestamps for accurate P&L, unitized NAV, and XIRR
         cash_flows: list[tuple[datetime, float]] = []
+        now_dt = datetime.now(timezone.utc)
 
-        # Find earliest trade or default inception date
         with self.pg.get_connection_context() as conn:
             cur = conn.cursor()
             placeholder = "?" if isinstance(conn, sqlite3.Connection) else "%s"
             cur.execute(f"SELECT MIN(created_at) AS earliest FROM orders WHERE investor_id = {placeholder}", (investor_id,))
             earliest_row = cur.fetchone()
-            # Access by column name: works for sqlite3.Row and psycopg dict rows alike.
             earliest_dt = earliest_row["earliest"] if earliest_row and earliest_row["earliest"] else None
 
-            # Fetch all executed fills for cash flow timestamps
+            cur.execute(
+                f"SELECT event_type, amount, created_at FROM capital_events WHERE investor_id = {placeholder} ORDER BY created_at ASC",
+                (investor_id,),
+            )
+            capital_rows = [dict(r) for r in cur.fetchall()]
+
+            # Fetch all executed fills for trade count
             cur.execute(
                 """
                 SELECT f.executed_at, f.quantity, f.price, f.fee, o.side 
@@ -232,26 +226,53 @@ class PortfolioManager:
             fills_rows = [dict(r) for r in cur.fetchall()]
             cur.close()
 
-        # Inception cash flow (Initial Virtual Cash Deposit: -₹100,000)
-        now_dt = datetime.now(timezone.utc)
-        if earliest_dt:
-            if isinstance(earliest_dt, str):
+        def _parse_dt(val: Any) -> datetime:
+            if isinstance(val, datetime):
+                dt = val
+            elif isinstance(val, str):
                 try:
-                    inception_dt = datetime.fromisoformat(earliest_dt.replace("Z", "+00:00"))
+                    dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
                 except Exception:
-                    inception_dt = now_dt
+                    dt = now_dt
             else:
-                inception_dt = earliest_dt
-            if inception_dt.tzinfo is None:
-                inception_dt = inception_dt.replace(tzinfo=timezone.utc)
-        else:
-            inception_dt = now_dt
+                dt = now_dt
+            return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
-        # Base cash flow: investor deposited initial capital
-        cash_flows.append((inception_dt, -float(self.INITIAL_VIRTUAL_CAPITAL)))
+        if capital_rows:
+            net_contributed_capital = Decimal("0.0000")
+            for ev in capital_rows:
+                amt = Decimal(str(ev["amount"]))
+                net_contributed_capital += amt
+                # Capital deposits (amt > 0) are investor outflows (-amt); withdrawals (amt < 0) are inflows (+|amt|)
+                cash_flows.append((_parse_dt(ev.get("created_at")), -float(amt)))
+        elif inv:
+            net_contributed_capital = self.INITIAL_VIRTUAL_CAPITAL
+            inception_dt = _parse_dt(earliest_dt) if earliest_dt else now_dt
+            cash_flows.append((inception_dt, -float(net_contributed_capital)))
+        else:
+            net_contributed_capital = Decimal("0.0000")
+
+        # Unitized Fund Accounting:
+        # Base unit par value is ₹10.0000; deposits/withdrawals issue/redeem units at par so
+        # adding or withdrawing bank cash does not artificially inflate or deflate NAV per unit.
+        if total_net_assets <= Decimal("0.0000") or net_contributed_capital <= Decimal("0.0000"):
+            total_units = Decimal("0.0000")
+            nav_per_unit = Decimal("0.0000")
+        else:
+            total_units = (net_contributed_capital / Decimal("10.0000")).quantize(Decimal("0.0001"))
+            nav_per_unit = (total_net_assets / total_units).quantize(Decimal("0.0001"))
+
+        # Total P&L relative to actual net contributed capital (deposits - withdrawals)
+        total_pnl = total_net_assets - net_contributed_capital
+        total_pnl_pct = (
+            ((total_pnl / net_contributed_capital) * Decimal("100.00")).quantize(Decimal("0.02"))
+            if net_contributed_capital > Decimal("0.0000")
+            else Decimal("0.00")
+        )
 
         # Terminal cash flow: present value of total portfolio
-        cash_flows.append((now_dt, float(total_net_assets)))
+        if cash_flows:
+            cash_flows.append((now_dt, float(total_net_assets)))
 
         xirr_val = compute_xirr(cash_flows)
 
@@ -262,7 +283,7 @@ class PortfolioManager:
                 "no_of_units": f"{total_units:.2f}",
                 "xirr": f"{xirr_val:+.2f}%",
                 "xirr_number": xirr_val,
-                "initial_capital": f"{self.INITIAL_VIRTUAL_CAPITAL:.2f}",
+                "initial_capital": f"{net_contributed_capital:.2f}",
                 "total_pnl": f"{total_pnl:+.2f}",
                 "total_pnl_pct": f"{total_pnl_pct:+.2f}%",
                 "unrealized_pnl": f"{total_unrealized_pnl:+.2f}",

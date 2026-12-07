@@ -285,6 +285,28 @@ def test_withdraw_cash_decreases_wallet_and_blocks_overdraw():
     assert exc_info.value.status_code == 400
 
 
+def test_add_and_withdraw_cash_do_not_distort_xirr_or_nav():
+    from glassledger.engine.portfolio import PortfolioManager
+    from glassledger.storage.postgres import PostgresStorage
+
+    pm = PortfolioManager(pg=PostgresStorage())
+    before = pm.get_portfolio_summary(1)["portfolio"]
+    before_xirr = before["xirr_number"]
+    before_nav = Decimal(before["nav_per_unit"])
+    before_pnl = Decimal(before["total_pnl"])
+
+    add_cash_to_wallet(AddCashRequest(amount=Decimal("50000.00"), bank_name="HDFC Bank (Simulated)"))
+    mid = pm.get_portfolio_summary(1)["portfolio"]
+    assert Decimal(mid["total_pnl"]) == before_pnl
+    assert abs(mid["xirr_number"] - before_xirr) < 0.05
+    assert abs(Decimal(mid["nav_per_unit"]) - before_nav) <= Decimal("0.01")
+
+    withdraw_cash_from_wallet(WithdrawCashRequest(amount=Decimal("50000.00"), bank_name="HDFC Bank (Simulated)"))
+    after = pm.get_portfolio_summary(1)["portfolio"]
+    assert Decimal(after["total_pnl"]) == before_pnl
+    assert abs(Decimal(after["nav_per_unit"]) - before_nav) <= Decimal("0.01")
+
+
 def test_load_strategy_source_and_hot_reload_running_instances():
     # Load built-in strategy source
     builtin_src = get_strategy_source("dca_v1")
