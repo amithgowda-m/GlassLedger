@@ -551,9 +551,14 @@ def get_live_market_data(
     sym_list = [s.strip() for s in symbols.split(",") if s.strip()]
     results = []
 
+    exchange_map = {"NSI": "NSE", "NSE": "NSE", "BOM": "BSE", "BSE": "BSE"}
+
     for sym in sym_list:
+        clean_sym = sym.replace(".NS", "").replace(".BO", "").strip().upper()
+        yf_sym = sym if "." in sym else f"{clean_sym}.NS"
+        default_exch = "BSE" if yf_sym.endswith(".BO") else "NSE"
         try:
-            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1m&range=1d"
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{yf_sym}?interval=1m&range=1d"
             req = urllib.request.Request(
                 url,
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
@@ -566,30 +571,31 @@ def get_live_market_data(
                 change = price - prev_close
                 change_pct = (change / prev_close * 100) if prev_close else 0.0
                 vol = int(meta.get("regularMarketVolume", 0))
+                raw_exch = str(meta.get("exchangeName", default_exch)).upper()
 
                 results.append({
-                    "symbol": sym,
+                    "symbol": clean_sym,
                     "price": f"{price:.2f}",
                     "previous_close": f"{prev_close:.2f}",
                     "change": f"{change:+.2f}",
                     "change_pct": f"{change_pct:+.2f}%",
                     "volume": vol,
-                    "currency": meta.get("currency", "INR" if ".NS" in sym else "USD"),
-                    "exchange": meta.get("exchangeName", "NSE" if ".NS" in sym else "NASDAQ"),
+                    "currency": meta.get("currency", "INR"),
+                    "exchange": exchange_map.get(raw_exch, default_exch),
                     "status": "LIVE_FEED_OK",
                 })
         except Exception as e:
             # Fallback mock for reliable demo presentation if network times out
-            fallback_price = 2850.50 if "RELIANCE" in sym else (3720.00 if "TCS" in sym else 180.25)
+            fallback_price = 2850.50 if "RELIANCE" in clean_sym else (3920.00 if "TCS" in clean_sym else 1650.00)
             results.append({
-                "symbol": sym,
+                "symbol": clean_sym,
                 "price": f"{fallback_price:.2f}",
                 "previous_close": f"{fallback_price - 12.5:.2f}",
                 "change": "+12.50",
                 "change_pct": "+0.45%",
                 "volume": 250000,
-                "currency": "INR" if ".NS" in sym else "USD",
-                "exchange": "NSE" if ".NS" in sym else "NASDAQ",
+                "currency": "INR",
+                "exchange": default_exch,
                 "status": f"OFFLINE_FALLBACK ({str(e)[:30]})",
             })
 
