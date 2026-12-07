@@ -351,7 +351,7 @@
         <div class="metric-card">
           <div class="metric-title">NAV per unit</div>
           <div class="metric-value" id="wNavPerUnit">₹10.0000</div>
-          <div class="metric-sub" id="wNoOfUnits">10,000.00 units</div>
+          <div class="metric-sub" id="wNoOfUnits">10,000.00 fund units</div>
         </div>
 
         <div class="metric-card">
@@ -1599,7 +1599,7 @@ class MeanReversion(BaseStrategy):
         const p = data.portfolio;
 
         document.getElementById('wNavPerUnit').innerText = '₹' + p.nav_per_unit;
-        document.getElementById('wNoOfUnits').innerText = `${parseFloat(p.no_of_units).toLocaleString('en-IN', {minimumFractionDigits:2})} units`;
+        document.getElementById('wNoOfUnits').innerText = `${parseFloat(p.no_of_units).toLocaleString('en-IN', {minimumFractionDigits:2})} fund units`;
         
         const xirrEl = document.getElementById('wXirr');
         const xirrVal = parseFloat(p.xirr_number || 0);
