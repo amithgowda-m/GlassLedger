@@ -31,8 +31,11 @@ def test_reset_clears_runs_keeps_market_data_and_reseeds():
                                  decision_ref=f"dec_rst_{uid}"), PaperBroker())
     mongo.db.strategy_execution_log.insert_one({"decision_id": f"dec_rst_{uid}", "strategy_id": "x", "evaluation_seq": 1,
                                                 "trigger_tick": {}, "indicator_state": {}, "signal": "HOLD"})
+    mongo.create_backtest_run({"run_id": f"rst_run_{uid}", "investor_id": 1, "strategy_id": "x", "status": "COMPLETED"})
+    mongo.save_custom_strategy({"strategy_id": f"rst_custom_{uid}", "class_name": "X", "source_code": "x"})
     stocks_before = pg._query("SELECT COUNT(*) AS n FROM stocks")[0]["n"]
     strategies_before = mongo.db.strategies.count_documents({})
+    custom_before = mongo.db.custom_strategies.count_documents({})
 
     res = runner.invoke(app, ["db", "reset", "--yes"])
     assert res.exit_code == 0, res.output
@@ -52,3 +55,5 @@ def test_reset_clears_runs_keeps_market_data_and_reseeds():
     assert mongo.db.strategy_execution_log.count_documents({}) == 0                       # run records cleared
     assert mongo.db.price_history.count_documents({"dataset_name": dataset}) == 1        # market data kept
     assert mongo.db.strategies.count_documents({}) == strategies_before                   # strategy configs kept
+    assert mongo.db.backtest_runs.count_documents({}) == 0                                # run records cleared
+    assert mongo.db.custom_strategies.count_documents({}) == custom_before                # user strategies kept

@@ -110,7 +110,7 @@ class FallbackCollection:
 
     def insert_one(self, doc: dict) -> Any:
         d = dict(doc)
-        doc_id = str(d.get("decision_id") or d.get("strategy_id") or d.get("event_id") or uuid.uuid4())
+        doc_id = str(d.get("decision_id") or d.get("run_id") or d.get("strategy_id") or d.get("event_id") or uuid.uuid4())
         data = pickle.dumps(d)
         with self._get_conn() as conn:
             conn.execute(
@@ -123,7 +123,7 @@ class FallbackCollection:
         rows = []
         for doc in docs:
             d = dict(doc)
-            doc_id = str(d.get("decision_id") or d.get("strategy_id") or d.get("event_id") or uuid.uuid4())
+            doc_id = str(d.get("decision_id") or d.get("run_id") or d.get("strategy_id") or d.get("event_id") or uuid.uuid4())
             rows.append((doc_id, pickle.dumps(d)))
         with self._get_conn() as conn:
             conn.executemany(
@@ -188,6 +188,7 @@ class FallbackCollection:
         d = dict(doc)
         doc_id = str(
             d.get("decision_id")
+            or d.get("run_id")
             or d.get("strategy_id")
             or d.get("event_id")
             or (list(filter.values())[0] if filter else uuid.uuid4())
@@ -227,7 +228,7 @@ class FallbackDatabase:
         self._collections: dict[str, FallbackCollection] = {}
 
     def list_collection_names(self) -> list[str]:
-        return ["price_history", "strategies", "strategy_execution_log"]
+        return ["price_history", "strategies", "strategy_execution_log", "backtest_runs", "custom_strategies"]
 
     def create_collection(self, name: str, **kwargs) -> FallbackCollection:
         return self[name]
@@ -439,6 +440,11 @@ class MongoStorage:
             [("strategy_id", ASCENDING), ("evaluation_seq", ASCENDING)], unique=True
         )
 
+        # 4. Backtest runs and user-written strategies (no validator: plain documents)
+        db.backtest_runs.create_index([("run_id", ASCENDING)], unique=True)
+        db.custom_strategies.create_index([("strategy_id", ASCENDING)], unique=True)
+        db.dataset_catalog.create_index([("dataset_name", ASCENDING)], unique=True)
+
     def save_ticks(self, ticks: list[Tick], dataset_name: str = "default") -> int:
         """
         Inserts ticks, idempotent per (dataset_name, event_id): ticks already stored in the
@@ -459,20 +465,67 @@ class MongoStorage:
             if t.event_id in existing:
                 continue
             existing.add(t.event_id)
-            docs.append(
-                {
-                    "ts": t.timestamp if t.timestamp.tzinfo else t.timestamp.replace(tzinfo=timezone.utc),
-                    "symbol": t.symbol,
-                    "event_id": t.event_id,
-                    "price": Decimal128(t.price),
-                    "volume": t.volume,
-                    "dataset_name": dataset_name,
-                }
-            )
+            doc = {
+                "ts": t.timestamp if t.timestamp.tzinfo else t.timestamp.replace(tzinfo=timezone.utc),
+                "symbol": t.symbol,
+                "event_id": t.event_id,
+                "price": Decimal128(t.price),
+                "volume": t.volume,
+                "dataset_name": dataset_name,
+            }
+            for f in ("open", "high", "low"):  # OHLC datasets only
+                if getattr(t, f) is not None:
+                    doc[f] = Decimal128(getattr(t, f))
+            if t.bar_start is not None:
+                doc["bar_start"] = t.bar_start if t.bar_start.tzinfo else t.bar_start.replace(tzinfo=timezone.utc)
+            docs.append(doc)
         if not docs:
             return 0
         res = self.db.price_history.insert_many(docs)
+        self._update_catalog(dataset_name, docs)
         return len(res.inserted_ids)
+
+    # ------------------------------------------------------------------ dataset catalog
+    # One small document per dataset (bars, symbols, first/last bar, OHLC count), kept up to date by
+    # save_ticks, so listing datasets never scans millions of bars.
+
+    def _update_catalog(self, dataset_name: str, docs: list[dict[str, Any]]) -> None:
+        if self.is_sqlite_fallback:
+            return
+        self.db.dataset_catalog.update_one(
+            {"dataset_name": dataset_name},
+            {"$inc": {"ticks": len(docs), "ohlc_ticks": sum(1 for d in docs if "high" in d)},
+             "$min": {"first": min(d["ts"] for d in docs)},
+             "$max": {"last": max(d["ts"] for d in docs)},
+             "$addToSet": {"symbols": {"$each": sorted({d["symbol"] for d in docs})}}},
+            upsert=True,
+        )
+
+    def _catalog_entry_from_bars(self, dataset_name: str) -> dict[str, Any]:
+        rows = list(self.db.price_history.aggregate([
+            {"$match": {"dataset_name": dataset_name}},
+            {"$group": {"_id": None, "ticks": {"$sum": 1}, "symbols": {"$addToSet": "$symbol"},
+                        "first": {"$min": "$ts"}, "last": {"$max": "$ts"},
+                        "ohlc_ticks": {"$sum": {"$cond": [{"$ifNull": ["$high", False]}, 1, 0]}}}},
+        ]))
+        r = rows[0] if rows else {"ticks": 0, "symbols": [], "first": None, "last": None, "ohlc_ticks": 0}
+        entry = {"dataset_name": dataset_name, "ticks": r["ticks"], "ohlc_ticks": r["ohlc_ticks"],
+                 "symbols": sorted(r["symbols"]), "first": r["first"], "last": r["last"]}
+        self.db.dataset_catalog.replace_one({"dataset_name": dataset_name}, entry, upsert=True)
+        return entry
+
+    def get_dataset_catalog(self) -> list[dict[str, Any]]:
+        """Every tick dataset with bars, symbols, first/last bar and has_ohlc. Builds missing entries once."""
+        names = set(self.db.price_history.distinct("dataset_name"))
+        catalog = {d["dataset_name"]: d for d in self.db.dataset_catalog.find({}, {"_id": 0})}
+        out = []
+        for name in sorted(names):
+            entry = catalog.get(name) or self._catalog_entry_from_bars(name)
+            entry = dict(entry)
+            entry["symbols"] = sorted(entry.get("symbols") or [])
+            entry["has_ohlc"] = bool(entry["ticks"]) and entry.get("ohlc_ticks", 0) == entry["ticks"]
+            out.append(entry)
+        return out
 
     def save_tick(self, tick_doc: dict[str, Any]) -> None:
         """Save a single tick document (e.g. from live poll)."""
@@ -481,15 +534,26 @@ class MongoStorage:
     def get_ticks(self, dataset_name: str = "default") -> list[Tick]:
         cursor = self.db.price_history.find({"dataset_name": dataset_name}).sort("ts", ASCENDING)
         ticks = []
+        def dec(v: Any) -> Optional[Decimal]:
+            if v is None:
+                return None
+            return v.to_decimal() if isinstance(v, Decimal128) else Decimal(str(v))
+
+        def utc(v: Any) -> Any:
+            return v.replace(tzinfo=timezone.utc) if isinstance(v, datetime) and v.tzinfo is None else v
+
         for doc in cursor:
-            price_dec = doc["price"].to_decimal() if isinstance(doc["price"], Decimal128) else Decimal(str(doc["price"]))
             ticks.append(
                 Tick(
                     event_id=doc["event_id"],
                     symbol=doc["symbol"],
-                    price=price_dec,
+                    price=dec(doc["price"]),
                     volume=doc["volume"],
                     timestamp=doc["ts"],
+                    open=dec(doc.get("open")),
+                    high=dec(doc.get("high")),
+                    low=dec(doc.get("low")),
+                    bar_start=utc(doc.get("bar_start")),
                 )
             )
         return ticks
@@ -560,3 +624,31 @@ class MongoStorage:
             },
             upsert=True,
         )
+
+    # ------------------------------------------------------------------ backtest runs
+
+    def create_backtest_run(self, doc: dict[str, Any]) -> None:
+        self.db.backtest_runs.insert_one(_to_bson(dict(doc)))
+
+    def update_backtest_run(self, run_id: str, fields: dict[str, Any]) -> None:
+        self.db.backtest_runs.update_one({"run_id": run_id}, {"$set": _to_bson(dict(fields))})
+
+    def get_backtest_run(self, run_id: str) -> Optional[dict[str, Any]]:
+        doc = self.db.backtest_runs.find_one({"run_id": run_id}, {"_id": 0})
+        return _from_bson(doc) if doc else None
+
+    def list_backtest_runs(self) -> list[dict[str, Any]]:
+        docs = [_from_bson(d) for d in self.db.backtest_runs.find({}, {"_id": 0})]
+        return sorted(docs, key=lambda d: str(d.get("started_at", "")), reverse=True)
+
+    # ------------------------------------------------------------------ user-written strategies
+
+    def save_custom_strategy(self, doc: dict[str, Any]) -> None:
+        self.db.custom_strategies.replace_one({"strategy_id": doc["strategy_id"]}, _to_bson(dict(doc)), upsert=True)
+
+    def get_custom_strategy(self, strategy_id: str) -> Optional[dict[str, Any]]:
+        doc = self.db.custom_strategies.find_one({"strategy_id": strategy_id}, {"_id": 0})
+        return _from_bson(doc) if doc else None
+
+    def list_custom_strategies(self) -> list[dict[str, Any]]:
+        return [_from_bson(d) for d in self.db.custom_strategies.find({}, {"_id": 0})]

@@ -17,6 +17,9 @@ data/*.legacy-*.db*
 data/candles/
 data/reports/
 data/imports/
+# Reference outputs from another engine and per-day bar exports: local only, never committed
+data/reference/
+data/replication_days/
 pgdata/
 pgsql/
 mongodata/

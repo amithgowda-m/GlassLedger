@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 import inspect
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -22,8 +23,9 @@ from glassledger.diagnostics.reconciler import CrossStoreReconciler
 from glassledger.domain.models import DecisionSnapshot, OrderIntent, OrderSide, OrderStatus, Signal, Tick
 from glassledger.engine.broker import KiteBroker, PaperBroker, get_broker
 from glassledger.engine.portfolio import PortfolioManager
-from glassledger.engine.runner import DEFAULT_PARAMETERS, Runner, resolve_strategy_instance
+from glassledger.engine.runner import DEFAULT_PARAMETERS, Runner, code_fingerprint, resolve_strategy_instance
 from glassledger.engine.strategy_loader import (
+    check_strategy,
     load_strategy_from_source,
     smoke_test_purity,
     validate_strategy_source,
@@ -83,11 +85,18 @@ class RunRequest(BaseModel):
     run_id: str
     drop_seq: Optional[int] = None
     broker: str = "paper"
+    parameters: dict[str, Any] = {}
+    initial_capital: str = "100000"
+    quantity: int = 10
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    skip_short_covers: bool = False
 
 
 class ValidateStrategyRequest(BaseModel):
     code: str
     class_name: str = "CustomStrategy"
+    parameters: dict[str, Any] = {}
 
 
 class SubmitStrategyRequest(BaseModel):
@@ -368,11 +377,46 @@ def inspect_databases() -> dict[str, Any]:
     }
 
 
+def _jsonable(value: Any) -> Any:
+    """JSON-safe copy: Decimal -> exact string (4 dp), float -> string, datetime -> ISO text."""
+    if isinstance(value, Decimal):
+        return str(value.quantize(Decimal("0.0001")))
+    if isinstance(value, float):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return value
+
+
+_METRICS_CACHE: dict[tuple, dict[str, Any]] = {}
+
+
+def _metrics_for(run_doc: dict[str, Any]) -> dict[str, Any]:
+    """Metrics are re-derived from the ledger; cached per (run, status, finish time) because runs are immutable once finished."""
+    from glassledger.analytics.backtest import run_metrics
+
+    key = (run_doc["run_id"], run_doc.get("status"), str(run_doc.get("finished_at")))
+    if run_doc.get("status") == "RUNNING" or key not in _METRICS_CACHE:
+        _METRICS_CACHE[key] = run_metrics(get_pg(), mongo, run_doc["run_id"])
+    return _METRICS_CACHE[key]
+
+
+def _run_or_404(run_id: str) -> dict[str, Any]:
+    doc = mongo.get_backtest_run(run_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail=f"No backtest run '{run_id}'.")
+    return doc
+
+
 @app.post("/api/run")
 def execute_run(req: RunRequest) -> dict[str, Any]:
+    """Runs a backtest (own account, given parameters, capital and shares per trade) and returns its summary and metrics."""
     active_pg = get_pg()
-    broker_adapter = get_broker(req.broker)
-    runner = Runner(pg_storage=active_pg, mongo_storage=mongo, broker=broker_adapter)
+    runner = Runner(pg_storage=active_pg, mongo_storage=mongo, broker=get_broker(req.broker))
     try:
         summary = runner.run_strategy(
             dataset_name=req.dataset,
@@ -380,10 +424,111 @@ def execute_run(req: RunRequest) -> dict[str, Any]:
             run_id=req.run_id,
             drop_seq=req.drop_seq,
             show_progress=False,
+            parameters=req.parameters,
+            initial_capital=Decimal(req.initial_capital),
+            quantity=req.quantity,
+            start_date=req.start_date or None,
+            end_date=req.end_date or None,
+            skip_short_covers=req.skip_short_covers,
         )
-        return summary
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+    summary["status"] = "COMPLETED"
+    summary["metrics"] = _metrics_for(_run_or_404(req.run_id))
+    return _jsonable(summary)
+
+
+def _as_dt(ts: Any) -> datetime:
+    if isinstance(ts, datetime):
+        return ts
+    return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+
+
+@app.get("/api/datasets")
+def list_datasets() -> list[dict[str, Any]]:
+    """Tick datasets available for backtesting: name, number of ticks, symbols and time range."""
+    coll = mongo.db.price_history
+    rows: dict[str, dict[str, Any]] = {}
+    if not mongo.is_sqlite_fallback:
+        for e in mongo.get_dataset_catalog():
+            rows[e["dataset_name"]] = {"ticks": e["ticks"], "symbols": e["symbols"], "first": e["first"],
+                                       "last": e["last"], "has_ohlc": e["has_ohlc"]}
+    elif hasattr(coll, "aggregate"):
+        for r in coll.aggregate([{"$group": {"_id": "$dataset_name", "ticks": {"$sum": 1},
+                                             "symbols": {"$addToSet": "$symbol"},
+                                             "first": {"$min": "$ts"}, "last": {"$max": "$ts"},
+                                             "ohlc": {"$sum": {"$cond": [{"$ifNull": ["$high", False]}, 1, 0]}}}}]):
+            rows[str(r["_id"])] = {"ticks": r["ticks"], "symbols": sorted(r["symbols"]), "first": r["first"], "last": r["last"],
+                                   "has_ohlc": r["ohlc"] == r["ticks"]}
+    else:  # SQLite fallback collection has no aggregation pipeline
+        for d in coll.find({}):
+            r = rows.setdefault(str(d.get("dataset_name")), {"ticks": 0, "symbols": set(), "first": d["ts"], "last": d["ts"]})
+            r["ticks"] += 1
+            r["symbols"].add(d["symbol"])
+            r["first"], r["last"] = min(r["first"], d["ts"]), max(r["last"], d["ts"])
+        for r in rows.values():
+            r["symbols"] = sorted(r["symbols"])
+    from glassledger.engine.runner import ist_date
+    for r in rows.values():  # trading dates (IST) the dataset covers, for the period fields
+        r["first_date"] = ist_date(_as_dt(r["first"])).isoformat() if r.get("first") is not None else None
+        r["last_date"] = ist_date(_as_dt(r["last"])).isoformat() if r.get("last") is not None else None
+    return _jsonable([{"dataset_name": k, **v} for k, v in sorted(rows.items())])
+
+
+@app.get("/api/runs")
+def list_runs() -> list[dict[str, Any]]:
+    """Every backtest run with its configuration and headline metrics, newest first."""
+    out = []
+    for doc in mongo.list_backtest_runs():
+        row = {k: doc.get(k) for k in ("run_id", "strategy_id", "strategy_type", "dataset_name", "symbol", "status",
+                                        "status_reason", "parameters", "initial_capital", "quantity_per_trade",
+                                        "start_date", "end_date", "started_at", "finished_at", "drop_seq")}
+        try:
+            m = _metrics_for(doc)
+            for k in ("final_equity", "total_return_pct", "buy_and_hold_return_pct", "max_drawdown_pct",
+                      "sharpe_ratio", "fills", "orders_rejected", "win_rate_pct", "realized_pnl", "charges", "bars"):
+                row[k] = m.get(k)
+        except Exception as e:  # a failed run may have too little data for metrics
+            row["metrics_error"] = str(e)
+        out.append(row)
+    return _jsonable(out)
+
+
+@app.get("/api/runs/{run_id}")
+def get_run_detail(run_id: str) -> dict[str, Any]:
+    doc = _run_or_404(run_id)
+    return _jsonable({"run": doc, "metrics": _metrics_for(doc)})
+
+
+@app.get("/api/runs/{run_id}/equity")
+def get_run_equity(run_id: str, max_points: int = Query(1500, ge=10, le=20000)) -> dict[str, Any]:
+    """Equity curve; long runs are thinned for charting, but every bar with an order and the last bar are kept."""
+    from glassledger.analytics.backtest import run_equity
+
+    _run_or_404(run_id)
+    curve = run_equity(get_pg(), mongo, run_id)
+    step = max(1, len(curve) // max_points)
+    kept = [p for i, p in enumerate(curve) if i % step == 0 or p["signal"] in ("BUY", "SELL") or i == len(curve) - 1]
+    return _jsonable({"total_points": len(curve), "step": step, "points": kept})
+
+
+@app.get("/api/runs/{run_id}/trades")
+def get_run_trades(run_id: str) -> list[dict[str, Any]]:
+    from glassledger.analytics.backtest import run_trades
+
+    _run_or_404(run_id)
+    return _jsonable(run_trades(get_pg(), mongo, run_id))
+
+
+@app.get("/api/runs/{run_id}/replay")
+def get_run_replay(run_id: str) -> dict[str, Any]:
+    """Re-evaluates every decision of the run and compares it with the log."""
+    from glassledger.diagnostics.replay import verify_replay
+
+    _run_or_404(run_id)
+    result = verify_replay(mongo, run_id)
+    result["mismatches"] = result.get("mismatches", [])[:20]
+    return _jsonable(result)
 
 
 @app.get("/api/market-data/live")
@@ -734,69 +879,52 @@ def execute_virtual_trade(req: TradeExecuteRequest) -> dict[str, Any]:
 @app.post("/api/strategy/validate")
 def validate_custom_strategy(req: ValidateStrategyRequest) -> dict[str, Any]:
     """
-    Tier 2 User-Submitted Strategy Static Analysis & Purity Smoke Test.
+    Checks pasted strategy code: repairs common paste damage (reported in `corrections`, corrected code in
+    `code`), applies the safety rules and test-runs it with the given default parameters.
+    Errors carry the line number and a hint.
     """
-    violations = validate_strategy_source(req.code)
-    if violations:
-        return {
-            "valid": False,
-            "stage": "AST_SECURITY_CHECK",
-            "violations": violations,
-            "message": f"Rejected by AST Security Checker: {len(violations)} violation(s) found.",
-        }
+    return check_strategy(req.code, req.class_name, req.parameters)
 
-    try:
-        instance = load_strategy_from_source(req.code, req.class_name)
-    except Exception as e:
-        return {
-            "valid": False,
-            "stage": "PURITY_SMOKE_TEST",
-            "violations": [str(e)],
-            "message": f"Compilation or Purity Smoke Test failed: {e}",
-        }
 
-    return {
-        "valid": True,
-        "stage": "PASSED_ALL_INVARIANTS",
-        "violations": [],
-        "message": "AST security boundaries and FR-7 determinism smoke test verified successfully.",
-    }
+RESERVED_STRATEGY_IDS = {"rsi_v1", "ma_v1"}
+STRATEGY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 
 
 @app.post("/api/strategy/submit")
 def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
     """
-    Submits a validated user strategy and registers it into MongoDB strategies collection.
+    Checks a user-written strategy and saves it in MongoDB custom_strategies. Registered strategies
+    can then be backtested like the built-ins (see /api/run and `glassledger run --strategy <id>`).
     """
-    val = validate_custom_strategy(ValidateStrategyRequest(code=req.code, class_name=req.class_name))
+    if not STRATEGY_ID_PATTERN.match(req.strategy_id):
+        raise HTTPException(status_code=400, detail="Strategy id must be 2-40 characters: lowercase letters, digits and underscores, starting with a letter.")
+    if req.strategy_id in RESERVED_STRATEGY_IDS or mongo.get_strategy(req.strategy_id):
+        raise HTTPException(status_code=400, detail=f"'{req.strategy_id}' is a built-in strategy id; choose another.")
+    val = check_strategy(req.code, req.class_name, dict(req.default_parameters))
     if not val["valid"]:
         raise HTTPException(status_code=400, detail=val["message"])
+    code, class_name = val["code"], val["class_name"]  # stored as corrected, so backtests run exactly this
 
-    instance = load_strategy_from_source(req.code, req.class_name)
-    doc = {
+    now = datetime.now(timezone.utc)
+    previous = mongo.get_custom_strategy(req.strategy_id)
+    fp = code_fingerprint(code)
+    mongo.save_custom_strategy({
         "strategy_id": req.strategy_id,
         "investor_id": 1,
-        "strategy_type": instance.strategy_type,
+        "strategy_type": "CUSTOM",
         "version": "1.0.0",
         "is_active": True,
-        "parameters": req.default_parameters,
         "name": req.name,
-        "class_name": req.class_name,
-        "source_code": req.code,
-        "default_parameters": req.default_parameters,
+        "class_name": class_name,
+        "source_code": code,
+        "parameters": dict(req.default_parameters),
+        "default_parameters": dict(req.default_parameters),
+        "fingerprint": fp,
         "author": "User / Quant Team",
         "status": "validated_ready",
-        "created_at": datetime.now(timezone.utc),
-    }
-    try:
-        mongo.db.strategies.update_one({"strategy_id": req.strategy_id}, {"$set": doc}, upsert=True)
-    except Exception:
-        # Existing MongoDB collection may still have the legacy enum validator; migrate and retry once.
-        try:
-            mongo.run_migrations()
-            mongo.db.strategies.update_one({"strategy_id": req.strategy_id}, {"$set": doc}, upsert=True)
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Failed to save strategy: {e}")
+        "created_at": previous["created_at"] if previous else now,
+        "updated_at": now,
+    })
 
     # Apply updated strategy immediately to all currently running instances for this strategy_id
     reloaded_sessions = 0
@@ -826,9 +954,14 @@ def submit_custom_strategy(req: SubmitStrategyRequest) -> dict[str, Any]:
         "status": "REGISTERED",
         "strategy_id": req.strategy_id,
         "name": req.name,
-        "strategy_type": instance.strategy_type,
+        "strategy_type": "CUSTOM",
+        "class_name": class_name,
+        "fingerprint": fp,
+        "corrections": val["corrections"],
+        "code": code,
+        "replaced_previous_version": previous is not None,
         "reloaded_sessions": reloaded_sessions,
-        "collections_updated": "mongodb:strategies",
+        "collections_updated": "mongodb:custom_strategies",
     }
 
 
@@ -838,7 +971,7 @@ def get_strategy_source(strategy_id: str) -> dict[str, Any]:
     Returns the editable source code, class name, and default parameters for an existing
     built-in or custom strategy so it can be loaded into Strategy Studio and updated.
     """
-    doc = mongo.get_strategy(strategy_id)
+    doc = mongo.get_custom_strategy(strategy_id) or mongo.get_strategy(strategy_id)
     if doc and doc.get("source_code") and doc.get("class_name"):
         return {
             "strategy_id": strategy_id,
@@ -881,35 +1014,45 @@ def list_available_strategies() -> list[dict[str, Any]]:
         {
             "strategy_id": "rsi_v1",
             "name": "RSI threshold (rsi_v1)",
+            "kind": "built-in",
             "strategy_type": "RSI_THRESHOLD",
+            "parameters": DEFAULT_PARAMETERS["RSI_THRESHOLD"],
             "default_parameters": DEFAULT_PARAMETERS["RSI_THRESHOLD"],
             "is_custom": False,
         },
         {
             "strategy_id": "ma_v1",
             "name": "Moving-average crossover (ma_v1)",
+            "kind": "built-in",
             "strategy_type": "MA_CROSSOVER",
+            "parameters": DEFAULT_PARAMETERS["MA_CROSSOVER"],
             "default_parameters": DEFAULT_PARAMETERS["MA_CROSSOVER"],
             "is_custom": False,
         },
         {
             "strategy_id": "trend_following_v1",
             "name": "Trend following SMA (trend_following_v1)",
+            "kind": "built-in",
             "strategy_type": "TREND_FOLLOWING",
+            "parameters": DEFAULT_PARAMETERS["TREND_FOLLOWING"],
             "default_parameters": DEFAULT_PARAMETERS["TREND_FOLLOWING"],
             "is_custom": False,
         },
         {
             "strategy_id": "momentum_v1",
             "name": "Price momentum (momentum_v1)",
+            "kind": "built-in",
             "strategy_type": "MOMENTUM",
+            "parameters": DEFAULT_PARAMETERS["MOMENTUM"],
             "default_parameters": DEFAULT_PARAMETERS["MOMENTUM"],
             "is_custom": False,
         },
         {
             "strategy_id": "dca_v1",
             "name": "Dollar-cost averaging (dca_v1)",
+            "kind": "built-in",
             "strategy_type": "DCA",
+            "parameters": DEFAULT_PARAMETERS["DCA"],
             "default_parameters": DEFAULT_PARAMETERS["DCA"],
             "is_custom": False,
         },
@@ -920,19 +1063,41 @@ def list_available_strategies() -> list[dict[str, Any]]:
         sid = doc.get("strategy_id")
         if not sid:
             continue
-        params = doc.get("default_parameters") or doc.get("parameters") or {}
-        if sid in by_id and not doc.get("source_code"):
-            by_id[sid]["default_parameters"] = params or by_id[sid]["default_parameters"]
+        params = doc.get("parameters") or doc.get("default_parameters") or {}
+        if sid in by_id:
+            by_id[sid]["parameters"] = params
+            by_id[sid]["default_parameters"] = params
         else:
             by_id[sid] = {
                 "strategy_id": sid,
-                "name": doc.get("name") or f"{sid} ({doc.get('class_name', 'Custom')})",
-                "strategy_type": doc.get("strategy_type", "CUSTOM"),
+                "name": doc.get("name") or sid,
+                "kind": "custom" if doc.get("source_code") else "built-in",
+                "strategy_type": doc.get("strategy_type") or sid,
+                "parameters": params,
                 "default_parameters": params,
                 "is_custom": bool(doc.get("source_code")),
+                "class_name": doc.get("class_name"),
             }
 
+    for doc in sorted(mongo.list_custom_strategies(), key=lambda d: d["strategy_id"]):
+        sid = doc["strategy_id"]
+        params = doc.get("parameters") or {}
+        by_id[sid] = {
+            "strategy_id": sid,
+            "name": doc.get("name") or sid,
+            "kind": "custom",
+            "strategy_type": "CUSTOM",
+            "parameters": params,
+            "default_parameters": params,
+            "is_custom": True,
+            "class_name": doc.get("class_name"),
+            "fingerprint": doc.get("fingerprint"),
+        }
+
     return list(by_id.values())
+
+
+list_strategies = list_available_strategies
 
 
 @app.post("/api/strategy/reset-state")

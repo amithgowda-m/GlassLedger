@@ -15,8 +15,8 @@ class BaseStrategy(ABC):
 
     @property
     def strategy_type(self) -> str:
-        """Returns the strategy type identifier."""
-        return self.__class__.__name__.upper()
+        """Strategy type identifier; defaults to the uppercased class name (built-ins override it)."""
+        return type(self).__name__.upper()
 
     @abstractmethod
     def evaluate(

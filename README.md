@@ -46,6 +46,17 @@ Schema changes live in `migrations/postgres/` (`001_initial_schema.sql`, `002_se
 
 ---
 
+## Backtesting
+
+Run any strategy (built-in or your own) on a stored dataset from the **Backtests** tab or with `glassledger run`.
+- **Isolated accounts:** each run gets its own account, so runs never affect each other.
+- **Results:** return vs buy-and-hold, drawdown, Sharpe, win rate, charges, a price chart with buy/sell markers, the equity curve and every order.
+- **Traceable:** every order can be traced to its decision and bar, and every run can be replay-checked.
+
+No PostgreSQL schema change was needed: run records live in MongoDB and money in the existing ledger. Details, the strategy template and the limits are in [`docs/backtesting.md`](docs/backtesting.md).
+
+---
+
 ## Real market data (local candle files)
 
 `scripts/convert_candles.py` turns your own candle data (`data/candles/`, read-only, git-ignored, not included in this repository) into GlassLedger tick CSVs:
