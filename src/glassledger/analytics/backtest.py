@@ -108,7 +108,10 @@ def run_trades(pg: PostgresStorage, mongo: MongoStorage, run_id: str) -> list[di
 
 
 def run_equity(pg: PostgresStorage, mongo: MongoStorage, run_id: str) -> list[dict[str, Any]]:
-    """One point per bar: price, cash, shares held, equity (cash + shares x price) and drawdown from the peak."""
+    """
+    One point per bar: price, cash, shares held, equity (cash + shares x price) and drawdown from the peak,
+    plus the bar itself (open/high/low when the dataset has them, volume, bar start) for charting.
+    """
     run = get_run(mongo, run_id)
     flows: dict[int, tuple[Decimal, int]] = {}
     for r in _fill_rows(pg, run["investor_id"]):
@@ -128,9 +131,15 @@ def run_equity(pg: PostgresStorage, mongo: MongoStorage, run_id: str) -> list[di
             position += flows[seq][1]
         equity = cash + position * price
         peak = equity if peak is None or equity > peak else peak
+        tick = d["trigger_tick"]
         curve.append({
             "seq": seq,
-            "time": _parse_time(d["trigger_tick"]["timestamp"]).isoformat(),
+            "time": _parse_time(tick["timestamp"]).isoformat(),
+            "bar_start": _parse_time(tick["bar_start"]).isoformat() if tick.get("bar_start") else None,
+            "open": _dec(tick["open"]) if tick.get("open") is not None else None,
+            "high": _dec(tick["high"]) if tick.get("high") is not None else None,
+            "low": _dec(tick["low"]) if tick.get("low") is not None else None,
+            "volume": int(tick.get("volume") or 0),
             "price": price,
             "signal": str(d["signal"]),
             "cash": cash,

@@ -521,6 +521,122 @@ def get_run_equity(run_id: str, max_points: int = Query(1500, ge=10, le=20000)) 
     return _jsonable({"total_points": len(curve), "step": step, "points": kept})
 
 
+_CHART_CACHE: dict[tuple, dict[str, Any]] = {}
+
+
+def _run_key(doc: dict[str, Any]) -> tuple:
+    return (doc["run_id"], doc.get("status"), str(doc.get("finished_at")))
+
+
+def _chart_data(doc: dict[str, Any]) -> dict[str, Any]:
+    """Every bar of the run (no thinning) as compact columns, plus its orders. Cached once the run is finished."""
+    from glassledger.analytics.backtest import run_equity, run_trades
+
+    key = _run_key(doc)
+    if doc.get("status") != "RUNNING" and key in _CHART_CACHE:
+        return _CHART_CACHE[key]
+    curve = run_equity(get_pg(), mongo, doc["run_id"])
+    trades = run_trades(get_pg(), mongo, doc["run_id"])
+
+    def epoch(p: dict[str, Any]) -> int:
+        return int(datetime.fromisoformat(p["bar_start"] or p["time"]).timestamp())
+
+    has_ohlc = bool(curve) and all(p["high"] is not None for p in curve)
+    cols = {
+        "seq": [p["seq"] for p in curve],
+        "t": [epoch(p) for p in curve],
+        "o": [str(p["open"]) if p["open"] is not None else None for p in curve],
+        "h": [str(p["high"]) if p["high"] is not None else None for p in curve],
+        "l": [str(p["low"]) if p["low"] is not None else None for p in curve],
+        "c": [str(p["price"]) for p in curve],
+        "v": [p["volume"] for p in curve],
+        "eq": [str(p["equity"].quantize(Decimal("0.01"))) for p in curve],
+        "dd": [str(p["drawdown_pct"].quantize(Decimal("0.001"))) for p in curve],
+        "pos": [p["position"] for p in curve],
+        "cash": [str(p["cash"].quantize(Decimal("0.01"))) for p in curve],
+        "sig": [p["signal"] for p in curve],
+    }
+    out = _jsonable({
+        "run_id": doc["run_id"], "symbol": doc.get("symbol"), "has_ohlc": has_ohlc,
+        "time_label": "bar start" if curve and curve[0]["bar_start"] else "bar end",
+        "initial_capital": doc.get("initial_capital"),
+        "bars": cols,
+        "orders": [{k: t[k] for k in ("seq", "side", "status", "reason", "quantity", "fill_price", "signal_price",
+                                       "charges", "realized_pnl", "trace_entry_id")} for t in trades],
+    })
+    if doc.get("status") != "RUNNING":
+        _CHART_CACHE[key] = out
+    return out
+
+
+@app.get("/api/runs/{run_id}/chart")
+def get_run_chart(run_id: str) -> dict[str, Any]:
+    """Every bar for the interactive chart: times (epoch seconds, UTC), OHLC, volume, equity, drawdown, position, signals."""
+    return _chart_data(_run_or_404(run_id))
+
+
+@app.get("/api/runs/{run_id}/bars/{seq}")
+def get_run_bar(run_id: str, seq: int) -> dict[str, Any]:
+    """One bar explained: what the strategy saw and decided, in plain words, and what happened to the money."""
+    from glassledger.analytics.explain import bar_story, why_text
+    from glassledger.storage.mongo import _from_bson
+
+    doc = _run_or_404(run_id)
+    d = mongo.db.strategy_execution_log.find_one({"decision_id": f"dec_{run_id}_{seq:06d}"}, {"_id": 0})
+    if not d:
+        raise HTTPException(status_code=404, detail=f"Run '{run_id}' has no bar {seq}.")
+    d = _from_bson(d)
+    chart = _chart_data(doc)
+    i = chart["bars"]["seq"].index(seq)
+    order = next((o for o in chart["orders"] if o["seq"] == seq), None)
+    money = None
+    if order and order["status"] == "FILLED":
+        lines = get_pg()._query(
+            "SELECT ledger_account, debit, credit FROM journal_entries WHERE fill_id = %s", (f"fill_ord_{run_id}_{seq:06d}",))
+        charges = {r["ledger_account"].removesuffix("_EXPENSE").lower():
+                   str(Decimal(str(r["debit"])) - Decimal(str(r["credit"]))) for r in lines if r["ledger_account"].endswith("_EXPENSE")}
+        cash_after = Decimal(chart["bars"]["cash"][i])
+        prev_cash = Decimal(chart["bars"]["cash"][i - 1]) if i else Decimal(str(doc["initial_capital"]))
+        money = {
+            "cash_before": str(prev_cash), "cash_after": str(cash_after), "cash_change": str(cash_after - prev_cash),
+            "shares_before": chart["bars"]["pos"][i - 1] if i else 0, "shares_after": chart["bars"]["pos"][i],
+            "charges": charges, "journal_lines": len(lines),
+        }
+    signal = str(d["signal"])
+    return _jsonable({
+        "seq": seq, "signal": signal, "bar": d["trigger_tick"], "indicators": d.get("indicator_state") or {},
+        "why": why_text(doc.get("strategy_type") or "", doc.get("parameters") or {}, signal, d.get("indicator_state") or {}),
+        "order": order, "money": money,
+        "story": bar_story(signal, order, money, int(doc.get("quantity_per_trade") or 0)),
+        "equity": chart["bars"]["eq"][i], "drawdown_pct": chart["bars"]["dd"][i],
+    })
+
+
+@app.get("/api/runs/{run_id}/explain")
+def get_run_explain(run_id: str) -> dict[str, Any]:
+    """The run in plain words: summary sentences, a verdict, every round trip as a story, and a glossary."""
+    from glassledger.analytics.backtest import run_trades
+    from glassledger.analytics.explain import explain_run
+
+    doc = _run_or_404(run_id)
+    return _jsonable(explain_run(doc, _metrics_for(doc), run_trades(get_pg(), mongo, run_id)))
+
+
+VENDOR_DIR = Path(__file__).parent / "static" / "vendor"
+
+
+@app.get("/static/vendor/{name}")
+def get_vendor_file(name: str):
+    """Bundled third-party files (the chart library and its license); only files that exist in static/vendor."""
+    from fastapi.responses import FileResponse
+
+    files = {p.name: p for p in VENDOR_DIR.glob("*") if p.is_file()}
+    if name not in files:
+        raise HTTPException(status_code=404, detail="Not found")
+    media = "application/javascript" if name.endswith(".js") else "text/plain"
+    return FileResponse(files[name], media_type=media, headers={"Cache-Control": "max-age=86400"})
+
+
 @app.get("/api/runs/{run_id}/trades")
 def get_run_trades(run_id: str) -> list[dict[str, Any]]:
     from glassledger.analytics.backtest import run_trades

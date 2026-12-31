@@ -91,6 +91,18 @@ A strategy that reads `bar.high` on a close-only dataset stops with a message sa
 
 **Strategies that also go short.** The ledger is long-only: a SELL with no shares is rejected. The strategy then believes it is short, and its later BUY to cover would **open a long instead**, which corrupts the results. Tick **Skip the BUY that covers a short** on the Backtests form (CLI `--skip-short-covers`): that BUY is then recorded as rejected with `SHORT_COVER_SKIPPED`, so the run shows the strategy's long side only. Without it, results of such strategies are not meaningful.
 
+## Reading a run (web console)
+Opening a run shows, top to bottom:
+- **The run in plain words**: a verdict (made or lost money, beat buy and hold or not), a few sentences on trades, charges, the worst fall and refused signals, and a glossary of the terms. Generated from the recorded data by fixed rules (`analytics/explain.py`), not by a language model.
+- **The chart**: candles (or the close line for close-only datasets) with volume and buy/sell arrows, account value and drawdown below, all on one time axis. Scroll to zoom, drag to pan; 1D/1W/1M/3M/All set the range. Times are IST, and a candle is labelled with its bar's start time. Every bar is drawn (no thinning). Charts use TradingView Lightweight Charts 4.2.3 (Apache 2.0), bundled in `web/static/vendor` with its license, so no internet is needed.
+- **Bar inspector**: hover any bar for its prices, the decision, shares, cash and account value at that moment. Click a bar for the full explanation: why the strategy acted (from its recorded indicator values), what happened, and the money (shares × price, each charge, cash and shares before and after), with a link to trace the fill in the ledger.
+- **Replay the run**: reveals the run bar by bar as if the market were live, at 1× to 100× (1× = 4 bars a second), with a play-by-play list of trades. Space plays and pauses; the arrow keys step one bar; the slider jumps anywhere.
+- **Every trade in plain words**: each buy paired with the sell that closed it (first in, first out), with the reason in and out, holding time, and net after charges. "Show on chart" zooms to it.
+
+Link to a run, or to one bar of it: `/?run=<run_id>` or `/?run=<run_id>&bar=<n>`.
+
+API: `GET /api/runs/{id}/chart` (every bar as columns: times in epoch seconds UTC, OHLC, volume, equity, drawdown, position, cash, signal; plus the orders), `GET /api/runs/{id}/bars/{n}` (one bar explained, with its charge breakdown from the journal lines), `GET /api/runs/{id}/explain` (summary, verdict, round trips, glossary).
+
 ## How the numbers are computed
 - **Equity** at each bar = the run's cash + shares held × that bar's close. Its first point is the starting capital. The last point equals the account's cash plus shares at the last close (tested).
 - **Total return** = final equity ÷ starting capital − 1. **Buy and hold** = last close ÷ first close − 1, for the same symbol and period.
