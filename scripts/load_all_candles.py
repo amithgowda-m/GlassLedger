@@ -32,7 +32,7 @@ def mongo_data_drive(mongo: MongoStorage) -> str:
         path = mongo.db.client.admin.command("getCmdLineOpts")["parsed"]["storage"]["dbPath"]
         return str(Path(path).anchor or path)
     except Exception:
-        return "C:\\"
+        return "C:\\" if sys.platform == "win32" else "/"
 
 
 def main(argv=None) -> int:
