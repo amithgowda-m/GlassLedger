@@ -739,6 +739,13 @@ def get_live_market_data(
                 vol = int(meta.get("regularMarketVolume", 0))
                 raw_exch = str(meta.get("exchangeName", default_exch)).upper()
 
+                price_dec = Decimal(str(price)).quantize(Decimal("0.0001"))
+                if price_dec > Decimal("0"):
+                    try:
+                        get_pg().update_stock_price(clean_sym, price_dec)
+                    except Exception:
+                        pass
+
                 results.append({
                     "symbol": clean_sym,
                     "price": f"{price:.2f}",
@@ -808,13 +815,66 @@ def ingest_live_ticks(req: LiveIngestRequest) -> dict[str, Any]:
     }
 
 
+def _refresh_holding_quotes(active_pg: PostgresStorage, investor_id: int = 1) -> None:
+    """
+    Fetches live market quotes for the investor's open holdings and persists
+    valid (LIVE_FEED_OK) prices into stocks.current_price so mark-to-market
+    valuation and unrealized P&L reflect the latest market price.
+    """
+    try:
+        holdings = active_pg.get_holdings(investor_id)
+    except Exception:
+        return
+
+    open_symbols = [
+        str(h["symbol"]).strip().upper()
+        for h in holdings
+        if int(h.get("quantity") or 0) > 0 and h.get("symbol")
+    ]
+    if not open_symbols:
+        return
+
+    exchange_by_sym: dict[str, str] = {}
+    try:
+        with active_pg.get_connection_context() as conn:
+            cur = conn.cursor()
+            placeholder = "?" if active_pg.is_sqlite_fallback else "%s"
+            placeholders = ",".join([placeholder] * len(open_symbols))
+            cur.execute(
+                f"SELECT symbol, exchange FROM stocks WHERE symbol IN ({placeholders})",
+                tuple(open_symbols),
+            )
+            for row in cur.fetchall():
+                sym_val = row["symbol"] if isinstance(row, dict) else row[0]
+                exch_val = row["exchange"] if isinstance(row, dict) else row[1]
+                if exch_val:
+                    exchange_by_sym[str(sym_val).upper()] = str(exch_val).upper()
+            cur.close()
+    except Exception:
+        pass
+
+    yf_symbols = []
+    for sym in open_symbols:
+        if "." in sym:
+            yf_symbols.append(sym)
+        elif exchange_by_sym.get(sym) == "BSE":
+            yf_symbols.append(f"{sym}.BO")
+        else:
+            yf_symbols.append(f"{sym}.NS")
+
+    get_live_market_data(",".join(yf_symbols))
+
+
 @app.get("/api/wallet/summary")
-def get_virtual_wallet_summary() -> dict[str, Any]:
+def get_virtual_wallet_summary(refresh_quotes: bool = Query(True)) -> dict[str, Any]:
     """
     Virtual Wallet & Portfolio Analytics.
     Returns portfolio valuation, NAV per unit, number of units, XIRR, and holdings breakdown.
+    Refreshes held symbols' current_price from live market quotes when refresh_quotes=true.
     """
     active_pg = get_pg()
+    if refresh_quotes:
+        _refresh_holding_quotes(active_pg, investor_id=1)
     pm = PortfolioManager(pg=active_pg)
     return pm.get_portfolio_summary(1)
 
