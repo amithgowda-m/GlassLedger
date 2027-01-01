@@ -21,6 +21,26 @@
 
 ---
 
+## What it looks like
+
+**Home:** what the system holds and the latest backtests.
+
+![Home page](docs/screenshots/ui_10_home.png)
+
+**A backtest, explained:** a plain-language verdict, then zoomable candles with buys and sells, account value and drawdown on one time axis. Hover any bar for the account at that moment, or press *Replay the run* to watch it trade bar by bar.
+
+![Run summary and chart](docs/screenshots/ui_11_run_story_chart.png)
+
+**Click any bar:** why the strategy acted (from its recorded indicator values), what happened, and where every rupee went, with a link that traces it in the ledger.
+
+![One bar explained](docs/screenshots/ui_12_bar_explained.png)
+
+**Every trade in plain words:** each buy paired with the sell that closed it, with the reasons and the result after charges.
+
+![Trade stories](docs/screenshots/ui_13_trade_stories.png)
+
+---
+
 ## Settlement rules
 
 | Event | Ledger effect |
@@ -50,7 +70,8 @@ Schema changes live in `migrations/postgres/` (`001_initial_schema.sql`, `002_se
 
 Run any strategy (built-in or your own) on a stored dataset from the **Backtests** tab or with `glassledger run`.
 - **Isolated accounts:** each run gets its own account, so runs never affect each other.
-- **Results:** return vs buy-and-hold, drawdown, Sharpe, win rate, charges, a price chart with buy/sell markers, the equity curve and every order.
+- **Results:** return vs buy-and-hold, drawdown, Sharpe, win rate and charges, with a summary in plain words.
+- **Charts:** zoomable candlesticks with volume and buy/sell markers, account value and drawdown on one IST time axis; a bar inspector; bar-by-bar replay; each trade explained with its charges.
 - **Traceable:** every order can be traced to its decision and bar, and every run can be replay-checked.
 
 No PostgreSQL schema change was needed: run records live in MongoDB and money in the existing ledger. Details, the strategy template and the limits are in [`docs/backtesting.md`](docs/backtesting.md).
@@ -149,7 +170,9 @@ At the end of a run, each traded symbol is marked at its last tick close, so unr
 ```bash
 glassledger ui --port 8000
 ```
-Open **`http://127.0.0.1:8000`**. The console has five tabs: Dashboard, Ledger, Market Data, Strategy Studio and Simulations. Simulations has five sub-tabs: Runner, Diff, Reconciler, Crash Lab and Database Inspector.
+Open **`http://127.0.0.1:8000`**. Tabs: **Home**, **Backtests** (run and read backtests), **Strategies** (write or paste your own), **Market data** (live quotes and paper trades), **Ledger** (journal and trace), **Portfolio** (the paper account) and **Simulations** (compare runs, consistency check, crash test, databases). Links: `/?run=<run_id>` opens a run, `/?run=<run_id>&bar=<n>` opens one bar of it, explained.
+
+Runs can be archived from the run list to keep it tidy; archiving only hides them (nothing is deleted) and *Show archived* brings them back.
 
 ---
 

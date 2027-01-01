@@ -25,3 +25,6 @@ pgsql/
 mongodata/
 *.log
 
+
+# macOS folder metadata
+.DS_Store
