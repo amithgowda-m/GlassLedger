@@ -89,9 +89,16 @@ def refusal_summary(rejected: list[dict[str, Any]]) -> str:
     return f"{n} signal{'s were' if n != 1 else ' was'} refused: {joined}. Each is listed with the reason."
 
 
+ACRONYMS = {"EOD", "VWAP", "EMA", "SMA", "RSI", "ORB", "ATR", "ADX", "MACD", "OHLC", "SL", "TP", "NSE"}
+
+
 def humanize_reason(code: Any) -> str:
-    s = re.sub(r"[_\-]+", " ", str(code)).strip().lower()
-    return s[:1].upper() + s[1:]
+    """'EOD_EXIT' -> 'EOD exit', 'LONG_BREAKOUT' -> 'Long breakout'; trading acronyms stay in capitals."""
+    words = re.sub(r"[_\-]+", " ", str(code)).split()
+    out = [w.upper() if w.upper() in ACRONYMS else w.lower() for w in words]
+    if out and out[0] not in ACRONYMS:
+        out[0] = out[0][:1].upper() + out[0][1:]
+    return " ".join(out)
 
 
 def _num(v: Any, digits: int = 2) -> str:

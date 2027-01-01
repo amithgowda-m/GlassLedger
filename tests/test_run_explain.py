@@ -119,7 +119,8 @@ def test_summary_is_plain_language_with_verdict(rsi_run):
 
 
 def test_wording_helpers():
-    assert humanize_reason("ORB_VWAP_LONG") == "Orb vwap long"
+    assert humanize_reason("ORB_VWAP_LONG") == "ORB VWAP long"
+    assert humanize_reason("EOD_EXIT") == "EOD exit" and humanize_reason("stop-loss") == "Stop loss"
     assert "RSI" in why_text("RSI_THRESHOLD", {"oversold": "30", "overbought": "70"}, "SELL", {"rsi": "74.2"})
     assert "average" in why_text("MA_CROSSOVER", {"fast_period": 10, "slow_period": 30}, "BUY", {"fast_sma": "101", "slow_sma": "100"})
     assert "Long breakout" in why_text("CUSTOM", {}, "BUY", {"reason": "LONG_BREAKOUT", "rsi": "60"})
@@ -132,3 +133,23 @@ def test_refusals_are_counted_by_reason():
     rej = [{"reason": "INSUFFICIENT_HOLDINGS: x"}] * 3 + [{"reason": "INSUFFICIENT_FUNDS: Available cash 1 < required 2"}]
     assert refusal_summary(rej) == ("4 signals were refused: 3 sells with no shares to sell and 1 buy without enough cash. "
                                     "Each is listed with the reason.")
+
+
+# ---------------------------------------------------------------- tidy run list and home page
+
+def test_archived_runs_leave_the_list_but_keep_their_data(rsi_run):
+    ids = lambda **kw: [r["run_id"] for r in server.list_runs(**kw)]
+    assert rsi_run in ids()
+    server.archive_run(rsi_run, server.ArchiveRequest(archived=True))
+    assert rsi_run not in ids() and rsi_run in ids(include_archived=True)
+    assert server.get_run_chart(rsi_run)["bars"]["seq"]                 # still opens, data untouched
+    server.archive_run(rsi_run, server.ArchiveRequest(archived=False))
+    assert rsi_run in ids()
+    with pytest.raises(HTTPException):
+        server.archive_run("no_such_run", server.ArchiveRequest())
+
+
+def test_home_figures():
+    h = server.get_home()
+    assert {"datasets", "symbols", "bars", "runs", "decisions", "fills", "journal_lines", "ledger_balanced"} <= set(h)
+    assert h["bars"] >= 160 and h["ledger_balanced"] is True

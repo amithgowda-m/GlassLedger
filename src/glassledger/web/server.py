@@ -217,7 +217,7 @@ def get_system_status() -> dict[str, Any]:
         build_info = mongo.client.admin.command("buildInfo")
         mongo_info["version"] = build_info.get("version", "Unknown")
         for coll in ["price_history", "strategies", "strategy_execution_log"]:
-            mongo_info["collections"][coll] = mongo.db[coll].count_documents({})
+            mongo_info["collections"][coll] = _fast_count(coll)
     except Exception as e:
         mongo_info["error"] = str(e)
 
@@ -228,6 +228,13 @@ def get_system_status() -> dict[str, Any]:
     }
 
 
+def _fast_count(collection: str) -> int:
+    """Document count from collection metadata (instant even with millions of bars); exact count on the SQLite fallback."""
+    coll = mongo.db[collection]
+    estimate = getattr(coll, "estimated_document_count", None)
+    return estimate() if estimate else coll.count_documents({})
+
+
 @app.get("/api/overview")
 def get_overview() -> dict[str, Any]:
     active_pg = get_pg()
@@ -236,8 +243,8 @@ def get_overview() -> dict[str, Any]:
     journal = active_pg.get_journal_summary()
     pnl = active_pg.get_pnl_summary(1)
 
-    tick_count = mongo.db.price_history.count_documents({})
-    decision_count = mongo.db.strategy_execution_log.count_documents({})
+    tick_count = _fast_count("price_history")
+    decision_count = _fast_count("strategy_execution_log")
 
     with active_pg.get_connection_context() as conn:
         cur = conn.cursor()
@@ -357,7 +364,7 @@ def inspect_databases() -> dict[str, Any]:
     mongo_data: dict[str, Any] = {}
     colls = ["price_history", "strategies", "strategy_execution_log"]
     for c in colls:
-        cnt = mongo.db[c].count_documents({})
+        cnt = _fast_count(c)
         sample_cursor = mongo.db[c].find({}, {"_id": 0}).limit(5)
         from glassledger.storage.mongo import _from_bson
 
@@ -484,14 +491,21 @@ def list_datasets() -> list[dict[str, Any]]:
     return _jsonable([{"dataset_name": k, **v} for k, v in sorted(rows.items())])
 
 
+class ArchiveRequest(BaseModel):
+    archived: bool = True
+
+
 @app.get("/api/runs")
-def list_runs() -> list[dict[str, Any]]:
-    """Every backtest run with its configuration and headline metrics, newest first."""
+def list_runs(include_archived: bool = False) -> list[dict[str, Any]]:
+    """Backtest runs with their configuration and headline metrics, newest first. Archived runs only on request."""
     out = []
     for doc in mongo.list_backtest_runs():
+        if doc.get("archived") and not include_archived:
+            continue
         row = {k: doc.get(k) for k in ("run_id", "strategy_id", "strategy_type", "dataset_name", "symbol", "status",
                                         "status_reason", "parameters", "initial_capital", "quantity_per_trade",
                                         "start_date", "end_date", "started_at", "finished_at", "drop_seq")}
+        row["archived"] = bool(doc.get("archived"))
         try:
             m = _metrics_for(doc)
             for k in ("final_equity", "total_return_pct", "buy_and_hold_return_pct", "max_drawdown_pct",
@@ -501,6 +515,42 @@ def list_runs() -> list[dict[str, Any]]:
             row["metrics_error"] = str(e)
         out.append(row)
     return _jsonable(out)
+
+
+@app.post("/api/runs/{run_id}/archive")
+def archive_run(run_id: str, req: ArchiveRequest) -> dict[str, Any]:
+    """Hides a run from the run list (or shows it again). Only a flag on the run record: its ledger lines,
+    decisions and results are kept, and the run still opens by id."""
+    _run_or_404(run_id)
+    mongo.update_backtest_run(run_id, {"archived": req.archived})
+    return {"run_id": run_id, "archived": req.archived}
+
+
+@app.get("/api/home")
+def get_home() -> dict[str, Any]:
+    """Headline figures for the home page: data, runs, decisions and whether the ledger balances."""
+    catalog = list(mongo.db.dataset_catalog.find({}, {"_id": 0, "symbols": 1, "bars": 1}))
+    symbols = {sym for d in catalog for sym in (d.get("symbols") or [])}
+    runs = [d for d in mongo.list_backtest_runs() if not d.get("archived")]
+    journal = get_pg().get_journal_summary()
+    with get_pg().get_connection_context() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) FROM journal_entries")
+        lines = _get_val(cur.fetchone())
+        cur.execute("SELECT COUNT(*) FROM fills")
+        fills = _get_val(cur.fetchone())
+        cur.close()
+    return _jsonable({
+        "datasets": len(catalog),
+        "symbols": len(symbols),
+        "bars": _fast_count("price_history"),
+        "runs": len(runs),
+        "decisions": _fast_count("strategy_execution_log"),
+        "fills": fills,
+        "journal_lines": lines,
+        "ledger_balanced": journal["total_debit"] == journal["total_credit"],
+        "db_mode": "PostgreSQL + MongoDB" if not get_pg().is_sqlite_fallback else "SQLite fallback (demo only)",
+    })
 
 
 @app.get("/api/runs/{run_id}")
@@ -754,7 +804,7 @@ def ingest_live_ticks(req: LiveIngestRequest) -> dict[str, Any]:
         "status": "SUCCESS",
         "ingested_count": len(ingested_ticks),
         "ticks": ingested_ticks,
-        "total_ticks_in_db": mongo.db.price_history.count_documents({}),
+        "total_ticks_in_db": _fast_count("price_history"),
     }
 
 

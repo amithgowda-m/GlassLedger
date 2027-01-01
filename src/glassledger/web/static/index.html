@@ -336,6 +336,60 @@
     .trip.loss { border-left-color: var(--loss); }
     .trip-head { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 0.25rem; }
     .trip .why { color: var(--ink-muted); margin-top: 0.3rem; }
+    /* Home */
+    .hero { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 2rem; align-items: center;
+            background: linear-gradient(135deg, #1D6B57 0%, #15483C 100%); color: #fff; border-radius: 10px; padding: 2.2rem 2.4rem; margin-bottom: 1.25rem; }
+    .hero h1 { font-size: 1.75rem; line-height: 1.25; letter-spacing: -0.02em; font-weight: 600; margin: 0 0 0.7rem; }
+    .hero p { color: rgba(255,255,255,0.86); font-size: 0.98rem; line-height: 1.6; margin: 0 0 1.3rem; max-width: 40rem; }
+    .hero .btn { background: #fff; color: #15483C; border-color: #fff; }
+    .hero .btn:hover { background: #E4EFEA; }
+    .hero .btn-ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.55); }
+    .hero .btn-ghost:hover { background: rgba(255,255,255,0.1); }
+    .hero-card { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22); border-radius: 8px; padding: 1.1rem 1.2rem; cursor: pointer; }
+    .hero-card:hover { background: rgba(255,255,255,0.15); }
+    .hero-card .label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(255,255,255,0.7); }
+    .hero-card .name { font-weight: 600; font-size: 1.02rem; margin: 0.2rem 0 0.5rem; }
+    .hero-card .figs { display: flex; gap: 1.6rem; margin: 0.4rem 0 0.6rem; }
+    .hero-card .figs b { display: block; font-size: 1.45rem; font-weight: 600; }
+    .hero-card .figs span { font-size: 0.75rem; color: rgba(255,255,255,0.75); }
+    .hero-card .text { font-size: 0.85rem; line-height: 1.5; color: rgba(255,255,255,0.9); }
+    .stat-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem; }
+    .stat { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 0.9rem 1rem; }
+    .stat b { display: block; font-size: 1.4rem; font-weight: 600; letter-spacing: -0.01em; }
+    .stat span { font-size: 0.78rem; color: var(--ink-muted); }
+    .section-title { font-size: 1rem; font-weight: 600; margin: 0.4rem 0 0.7rem; display: flex; justify-content: space-between; align-items: baseline; }
+    .section-title a { font-size: 0.83rem; font-weight: 500; color: var(--accent); cursor: pointer; text-decoration: none; }
+    .steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; }
+    .step { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 1rem 1.05rem; }
+    .step .num { width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--accent-tint); color: var(--accent); font-weight: 600;
+                 display: flex; align-items: center; justify-content: center; font-size: 0.85rem; margin-bottom: 0.55rem; }
+    .step h4 { margin: 0 0 0.3rem; }
+    .step p { font-size: 0.84rem; color: var(--ink-muted); line-height: 1.5; margin: 0; }
+    .run-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; }
+    .run-card { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 0.95rem 1.05rem; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+    .run-card:hover { border-color: var(--accent); box-shadow: 0 2px 10px rgba(24,32,29,0.07); }
+    .run-card .top { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
+    .run-card .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .run-card .sub { font-size: 0.8rem; color: var(--ink-muted); margin: 0.15rem 0 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .run-card .figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
+    .run-card .figs b { display: block; font-size: 1.05rem; font-weight: 600; }
+    .run-card .figs small { display: block; font-size: 0.73rem; color: var(--ink-muted); }
+    .verdict-chip { font-size: 0.72rem; font-weight: 600; padding: 0.1rem 0.45rem; border-radius: 999px; white-space: nowrap; }
+    .verdict-chip.good { background: #E3F1E8; color: var(--gain); }
+    .verdict-chip.bad { background: #F8E5E3; color: var(--loss); }
+    .verdict-chip.mid { background: var(--surface-sunk); color: var(--ink-muted); }
+    .tech { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.8rem; color: var(--ink-muted); }
+    .tech span.pill { border: 1px solid var(--rule); background: var(--surface); border-radius: 999px; padding: 0.15rem 0.65rem; color: var(--ink); }
+    /* Run list */
+    .runs-tools { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+    .runs-tools input[type=search] { width: 230px; padding: 0.3rem 0.55rem; font-size: 0.83rem; }
+    .runs-tools label { display: inline-flex; gap: 0.35rem; align-items: center; font-size: 0.8rem; color: var(--ink-muted); margin: 0; white-space: nowrap; }
+    #runsTable td { vertical-align: middle; }
+    #runsTable .run-sub { font-size: 0.77rem; color: var(--ink-muted); margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
+    #runsTable tr.archived td { opacity: 0.55; }
+    .runs-foot { display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; color: var(--ink-muted); padding-top: 0.7rem; }
+    .brand-mark { width: 30px; height: 30px; flex: none; }
+    @media (max-width: 1200px) { .stat-grid { grid-template-columns: repeat(3, 1fr); } .steps { grid-template-columns: repeat(2, 1fr); } .run-cards { grid-template-columns: repeat(2, 1fr); } .hero { grid-template-columns: 1fr; } }
     @media (max-width: 1100px) { .rc-layout { grid-template-columns: 1fr; } .rc-side { position: static; } }
     .run-row { cursor: pointer; }
     .run-row.selected td { background: var(--accent-tint); }
@@ -356,7 +410,12 @@
 <body>
   <header>
     <div class="brand">
-            <div>
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="7" fill="#1D6B57"/>
+        <path d="M8 21.5 L13 15.5 L17 18.5 L24 10" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M8 25 H24" stroke="rgba(255,255,255,0.55)" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <div>
         <div class="brand-title">GlassLedger</div>
         <div class="brand-sub">Paper trading with a double-entry ledger</div>
       </div>
@@ -365,11 +424,12 @@
 
     <!-- Navigation -->
     <nav>
-      <button class="nav-btn active" onclick="switchTab('dashboard')">Portfolio</button>
+      <button class="nav-btn active" onclick="switchTab('home')">Home</button>
       <button class="nav-btn" onclick="switchTab('backtests')">Backtests</button>
+      <button class="nav-btn" onclick="switchTab('studio')">Strategies</button>
       <button class="nav-btn" onclick="switchTab('marketdata')">Market data</button>
       <button class="nav-btn" onclick="switchTab('ledger')">Ledger</button>
-      <button class="nav-btn" onclick="switchTab('studio')">Strategies</button>
+      <button class="nav-btn" onclick="switchTab('dashboard')">Portfolio</button>
       <button class="nav-btn" onclick="switchTab('simulations')">Simulations</button>
     </nav>
   </header>
@@ -378,7 +438,50 @@
     <!-- ================================================================= -->
     <!-- TAB 1: UNIFIED DASHBOARD & PORTFOLIO                             -->
     <!-- ================================================================= -->
-    <div id="tab-dashboard" class="tab-content active">
+    <div id="tab-home" class="tab-content active">
+      <section class="hero">
+        <div>
+          <h1>Test a trading strategy on real NSE prices, and see every rupee it moved, and why.</h1>
+          <p>GlassLedger replays 15-minute market data bar by bar. Each decision is logged with the indicator values behind it, and
+             each trade is settled in a double-entry ledger with real Indian charges. Any number can be traced back to the bar that caused it.</p>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+            <button class="btn" onclick="switchTab('backtests')">Run a backtest</button>
+            <button class="btn btn-ghost" id="homeOpenLatest" onclick="homeOpenLatest()">Open the latest run</button>
+          </div>
+        </div>
+        <div class="hero-card" id="homeLatest" onclick="homeOpenLatest()">
+          <div class="label">Latest backtest</div>
+          <div class="text" style="margin-top:0.4rem;">Loading…</div>
+        </div>
+      </section>
+
+      <div class="stat-grid" id="homeStats">
+        <div class="stat"><b>…</b><span>Stocks with data</span></div>
+        <div class="stat"><b>…</b><span>Price bars stored</span></div>
+        <div class="stat"><b>…</b><span>Backtests</span></div>
+        <div class="stat"><b>…</b><span>Decisions logged</span></div>
+        <div class="stat"><b>…</b><span>Ledger lines</span></div>
+        <div class="stat"><b>…</b><span>Debits = credits</span></div>
+      </div>
+
+      <div class="section-title">How it works</div>
+      <div class="steps">
+        <div class="step"><div class="num">1</div><h4>Market data</h4><p>15-minute candles (open, high, low, close, volume) for NSE stocks, stored in MongoDB.</p></div>
+        <div class="step"><div class="num">2</div><h4>A strategy decides</h4><p>On every bar the strategy returns buy, sell or hold. The decision and its indicator values are logged.</p></div>
+        <div class="step"><div class="num">3</div><h4>The ledger settles</h4><p>Each trade becomes balanced double-entry lines in PostgreSQL: cash, shares, brokerage, STT, GST, stamp duty.</p></div>
+        <div class="step"><div class="num">4</div><h4>Anyone can check it</h4><p>Replay recomputes every decision; Trace follows any rupee back to the market bar; results are explained in plain words.</p></div>
+      </div>
+
+      <div class="section-title">Recent backtests <a onclick="switchTab('backtests')">All backtests →</a></div>
+      <div class="run-cards" id="homeRuns"><div class="muted">Loading…</div></div>
+
+      <div class="tech"><span>Built with</span>
+        <span class="pill">Python</span><span class="pill">FastAPI</span><span class="pill">PostgreSQL (ledger)</span>
+        <span class="pill">MongoDB (market data, decisions)</span><span class="pill">Lightweight Charts</span>
+      </div>
+    </div>
+
+    <div id="tab-dashboard" class="tab-content">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:0.75rem;">
         <div>
           <h2 style="color:var(--text-main); font-size:1.35rem; font-weight:700;">Portfolio</h2>
@@ -550,16 +653,21 @@
         <div class="panel-header">
           <div>
             <div class="panel-title">Runs</div>
-            <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.2rem;">Select a run to see its charts, trades and checks.</p>
+            <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.2rem;">Select a run to see its chart, its trades explained, and the checks.</p>
           </div>
-          <button class="btn btn-secondary btn-sm" onclick="loadRuns()">Refresh</button>
+          <div class="runs-tools">
+            <input type="search" id="runsSearch" placeholder="Search runs, strategies, stocks" oninput="renderRuns()" />
+            <label><input type="checkbox" id="runsArchived" style="width:auto;" onchange="loadRuns()"> Show archived</label>
+            <button class="btn btn-secondary btn-sm" onclick="loadRuns()">Refresh</button>
+          </div>
         </div>
         <div style="overflow-x:auto;">
           <table id="runsTable">
-            <thead><tr><th>Run</th><th>Strategy</th><th>Parameters</th><th>Dataset</th><th>Period</th><th>Status</th><th>Return</th><th>Buy &amp; hold</th><th>Max drawdown</th><th>Sharpe</th><th>Fills</th><th>Win rate</th></tr></thead>
-            <tbody><tr><td colspan="12" class="muted" style="text-align:center; padding:2rem;">Loading runs…</td></tr></tbody>
+            <thead><tr><th>Run</th><th>Period</th><th>Return</th><th>Buy &amp; hold</th><th>Max drawdown</th><th>Sharpe</th><th>Fills</th><th>Win rate</th><th></th></tr></thead>
+            <tbody><tr><td colspan="9" class="muted" style="text-align:center; padding:2rem;">Loading runs…</td></tr></tbody>
           </table>
         </div>
+        <div class="runs-foot" id="runsFoot"></div>
       </div>
 
       <div class="panel" id="runDetail" style="display:none;"></div>
@@ -967,8 +1075,9 @@ class MeanReversion(BaseStrategy):
               <p style="color:var(--text-muted); font-size:0.85rem; margin-top:0.25rem;">Lines two runs up by sequence number and reports where they first differ.</p>
             </div>
             <div style="display:flex; gap:0.75rem; align-items:center;">
-              <input type="text" id="diffRun1" value="run_001" style="width:130px;" placeholder="Baseline run" />
-              <input type="text" id="diffRun2" value="run_002" style="width:130px;" placeholder="Comparison run" />
+              <input type="text" id="diffRun1" list="runIdList" style="width:190px;" placeholder="First run" />
+              <input type="text" id="diffRun2" list="runIdList" style="width:190px;" placeholder="Second run" />
+              <datalist id="runIdList"></datalist>
               <button class="btn" onclick="executeDiff()">Compare</button>
             </div>
           </div>
@@ -1069,6 +1178,7 @@ class MeanReversion(BaseStrategy):
       const targetBtn = document.querySelector(`.nav-btn[onclick*="${tabId}"]`);
       if (targetBtn) targetBtn.classList.add('active');
 
+      if (tabId === 'home') loadHome();
       if (tabId === 'dashboard') { loadOverview(); loadWallet(); loadRunningStrategies(); }
       if (tabId === 'marketdata') loadMarketData();
       if (tabId === 'ledger') loadJournal();
@@ -2443,31 +2553,114 @@ class MeanReversion(BaseStrategy):
       }
     }
 
+    let btRuns = [], btShowAll = false;
+    const RUNS_SHOWN = 8;
+
     async function loadRuns() {
       const tbody = document.querySelector('#runsTable tbody');
       try {
-        const runs = await fetch('/api/runs').then(r => r.json());
-        if (!runs.length) {
-          tbody.innerHTML = '<tr><td colspan="12" class="muted" style="text-align:center; padding:2rem;">No backtests yet. Start one above.</td></tr>';
-          return;
-        }
-        tbody.innerHTML = runs.map(r => `
-          <tr class="run-row ${r.run_id === btCurrentRun ? 'selected' : ''}" onclick="openRun('${esc(r.run_id)}')">
-            <td><strong>${esc(r.run_id)}</strong></td>
-            <td>${esc(r.strategy_id)}</td>
-            <td class="muted" style="font-size:0.8rem;">${esc(paramText(r.parameters))}</td>
-            <td>${esc(r.dataset_name)}</td>
+        const archived = document.getElementById('runsArchived')?.checked;
+        btRuns = await fetch(`/api/runs${archived ? '?include_archived=true' : ''}`).then(r => r.json());
+        renderRuns();
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="9" class="neg">Could not load runs: ${esc(err)}</td></tr>`;
+      }
+    }
+
+    function renderRuns() {
+      const tbody = document.querySelector('#runsTable tbody'), foot = document.getElementById('runsFoot');
+      const q = (document.getElementById('runsSearch')?.value || '').trim().toLowerCase();
+      const match = btRuns.filter(r => !q || [r.run_id, r.strategy_id, r.dataset_name, r.symbol].some(v => String(v || '').toLowerCase().includes(q)));
+      if (!btRuns.length) {
+        tbody.innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center; padding:2rem;">No backtests yet. Start one above.</td></tr>';
+        foot.innerHTML = '';
+        return;
+      }
+      const shown = btShowAll || q ? match : match.slice(0, RUNS_SHOWN);
+      tbody.innerHTML = shown.length ? shown.map(r => `
+          <tr class="run-row ${r.run_id === btCurrentRun ? 'selected' : ''} ${r.archived ? 'archived' : ''}" data-run="${esc(r.run_id)}" onclick="openRun('${esc(r.run_id)}')">
+            <td title="${esc(paramText(r.parameters))}">
+              <strong>${esc(r.run_id)}</strong>${r.archived ? ' <span class="badge badge-purple">archived</span>' : ''}${r.status === 'COMPLETED' ? '' : ` <span class="neg" style="font-size:0.8rem;">${esc(r.status.toLowerCase())}</span>`}
+              <div class="run-sub">${esc(r.strategy_id)} on ${esc(r.dataset_name)}</div>
+            </td>
             <td class="muted" style="font-size:0.8rem; white-space:nowrap;">${r.start_date || r.end_date ? `${esc(r.start_date || 'start')} to ${esc(r.end_date || 'end')}` : 'whole dataset'}</td>
-            <td>${r.status === 'COMPLETED' ? 'Completed' : `<span class="neg">${esc(r.status.toLowerCase())}</span>`}</td>
             <td>${pct(r.total_return_pct)}</td>
             <td>${pct(r.buy_and_hold_return_pct)}</td>
             <td>${pct(r.max_drawdown_pct)}</td>
             <td>${r.sharpe_ratio ?? '<span class="muted">n/a</span>'}</td>
             <td>${r.fills ?? ''}</td>
             <td>${pct(r.win_rate_pct, false)}</td>
-          </tr>`).join('');
+            <td style="text-align:right;"><button class="btn btn-secondary btn-sm" title="${r.archived ? 'Show this run in the list again' : 'Hide this run from the list (nothing is deleted)'}"
+                onclick="event.stopPropagation(); archiveRun('${esc(r.run_id)}', ${!r.archived})">${r.archived ? 'Restore' : 'Archive'}</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="9" class="muted" style="text-align:center; padding:1.5rem;">No run matches the search.</td></tr>';
+      const more = match.length - shown.length;
+      foot.innerHTML = `<span>Showing ${shown.length} of ${match.length} run${match.length === 1 ? '' : 's'}</span>` +
+        (more > 0 ? `<button class="btn btn-secondary btn-sm" onclick="btShowAll = true; renderRuns()">Show all ${match.length}</button>`
+                  : (btShowAll && match.length > RUNS_SHOWN && !q ? `<button class="btn btn-secondary btn-sm" onclick="btShowAll = false; renderRuns()">Show fewer</button>` : ''));
+    }
+
+    async function archiveRun(runId, archived) {
+      await fetch(`/api/runs/${encodeURIComponent(runId)}/archive`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived }) });
+      if (archived && btCurrentRun === runId) { document.getElementById('runDetail').style.display = 'none'; destroyRunChart(); btCurrentRun = null; }
+      loadRuns();
+    }
+
+    // ---------- Home
+    let homeLatestRun = null;
+
+    function homeOpenLatest() {
+      if (!homeLatestRun) { switchTab('backtests'); return; }
+      switchTab('backtests');
+      openRun(homeLatestRun);
+    }
+
+    function verdictChip(r) {
+      const ret = parseFloat(r.total_return_pct), bh = parseFloat(r.buy_and_hold_return_pct);
+      if (isNaN(ret)) return '';
+      if (ret > 0 && ret > bh) return '<span class="verdict-chip good">beat buy and hold</span>';
+      if (ret > 0) return '<span class="verdict-chip mid">profit, below buy and hold</span>';
+      if (ret > bh) return '<span class="verdict-chip mid">loss, beat buy and hold</span>';
+      return '<span class="verdict-chip bad">loss</span>';
+    }
+
+    async function loadHome() {
+      try {
+        const [h, runs] = await Promise.all([fetch('/api/home').then(r => r.json()), fetch('/api/runs').then(r => r.json())]);
+        const n = v => Number(v).toLocaleString('en-IN');
+        const big = v => v >= 1e7 ? (v / 1e7).toFixed(2) + ' crore' : v >= 1e5 ? (v / 1e5).toFixed(1) + ' lakh' : n(v);
+        document.getElementById('homeStats').innerHTML = `
+          <div class="stat"><b>${n(h.symbols)}</b><span>Stocks with data (${n(h.datasets)} datasets)</span></div>
+          <div class="stat"><b>${big(h.bars)}</b><span>15-minute price bars stored</span></div>
+          <div class="stat"><b>${n(h.runs)}</b><span>Backtests</span></div>
+          <div class="stat"><b>${big(h.decisions)}</b><span>Decisions logged</span></div>
+          <div class="stat"><b>${big(h.journal_lines)}</b><span>Ledger lines (${n(h.fills)} trades)</span></div>
+          <div class="stat"><b class="${h.ledger_balanced ? 'pos' : 'neg'}">${h.ledger_balanced ? 'Balanced' : 'Not balanced'}</b><span>Total debits = total credits</span></div>`;
+        const done = runs.filter(r => r.status === 'COMPLETED');
+        homeLatestRun = done[0]?.run_id || null;
+        document.getElementById('homeRuns').innerHTML = done.length ? done.slice(0, 6).map(r => `
+          <div class="run-card" onclick="switchTab('backtests'); openRun('${esc(r.run_id)}')">
+            <div class="top"><span class="name">${esc(r.run_id)}</span>${verdictChip(r)}</div>
+            <div class="sub">${esc(r.strategy_id)} on ${esc(r.symbol || r.dataset_name)} · ${r.start_date || r.end_date ? `${esc(r.start_date || 'start')} to ${esc(r.end_date || 'end')}` : 'whole dataset'}</div>
+            <div class="figs">
+              <div><b>${pct(r.total_return_pct)}</b><small>Return</small></div>
+              <div><b>${pct(r.buy_and_hold_return_pct)}</b><small>Buy and hold</small></div>
+              <div><b>${r.fills ?? 0}</b><small>Trades filled</small></div>
+            </div>
+          </div>`).join('') : '<div class="muted">No backtests yet. Run one from the Backtests tab.</div>';
+        const box = document.getElementById('homeLatest');
+        if (!homeLatestRun) { box.innerHTML = '<div class="label">Latest backtest</div><div class="text" style="margin-top:0.4rem;">No backtests yet.</div>'; return; }
+        const r = done[0];
+        const story = await fetch(`/api/runs/${encodeURIComponent(r.run_id)}/explain`).then(x => x.ok ? x.json() : null).catch(() => null);
+        const sign = v => (parseFloat(v) > 0 ? '+' : '') + parseFloat(v).toFixed(2) + '%';
+        box.innerHTML = `<div class="label">Latest backtest</div>
+          <div class="name">${esc(r.run_id)}: ${esc(r.strategy_id)} on ${esc(r.symbol || r.dataset_name)}</div>
+          <div class="figs"><div><b>${sign(r.total_return_pct)}</b><span>Strategy</span></div><div><b>${sign(r.buy_and_hold_return_pct)}</b><span>Buy and hold</span></div><div><b>${r.fills ?? 0}</b><span>Trades</span></div></div>
+          <div class="text">${esc(story ? story.sentences.slice(1, 3).join(' ') : '')}</div>
+          <div class="text" style="margin-top:0.55rem; font-weight:600;">Open the chart and the explanations →</div>`;
       } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="11" class="neg">Could not load runs: ${esc(err)}</td></tr>`;
+        document.getElementById('homeRuns').innerHTML = `<div class="neg">Could not load the home page: ${esc(err)}</div>`;
       }
     }
 
@@ -2907,7 +3100,7 @@ class MeanReversion(BaseStrategy):
 
     async function openRun(runId) {
       btCurrentRun = runId;
-      document.querySelectorAll('#runsTable .run-row').forEach(tr => tr.classList.toggle('selected', tr.textContent.trim().startsWith(runId)));
+      document.querySelectorAll('#runsTable .run-row').forEach(tr => tr.classList.toggle('selected', tr.dataset.run === runId));
       const box = document.getElementById('runDetail');
       box.style.display = 'block';
       box.innerHTML = `<p class="muted">Loading ${esc(runId)}…</p>`;
@@ -3057,8 +3250,15 @@ class MeanReversion(BaseStrategy):
     }
 
     // Initial load; ?tab=<name> (and ?sub=<name> for Simulations) opens a tab directly
+    loadHome();
     loadOverview();
     loadWallet();
+    // Compare runs: suggest real run ids and start with the two newest runs
+    fetch('/api/runs').then(r => r.json()).then(runs => {
+      document.getElementById('runIdList').innerHTML = runs.map(r => `<option value="${esc(r.run_id)}">`).join('');
+      const a = document.getElementById('diffRun1'), b = document.getElementById('diffRun2');
+      if (runs.length > 1 && !a.value && !b.value) { a.value = runs[1].run_id; b.value = runs[0].run_id; }
+    }).catch(() => {});
     loadAvailableStrategies();
     loadRunningStrategies();
     (() => {
