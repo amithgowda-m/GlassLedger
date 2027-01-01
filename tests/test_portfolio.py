@@ -108,3 +108,97 @@ def test_virtual_trade_execution_updates_wallet():
     # RELIANCE must be in holdings
     symbols_held = [h["symbol"] for h in updated_summary["holdings"]]
     assert "RELIANCE" in symbols_held
+
+
+def test_wallet_summary_refreshes_live_quotes_for_unrealized_pnl(monkeypatch):
+    """
+    Proves GET /api/wallet/summary fetches latest market quotes for held symbols,
+    updates stocks.current_price, and computes unrealized gain/loss relative to avg_buy_price.
+    """
+    import io
+    import json
+    import uuid
+    from glassledger.web import server
+
+    pg = PostgresStorage()
+    symbol = "INFY"
+    uid = uuid.uuid4().hex[:8]
+    order_id = f"ord_mtm_{uid}"
+    fill_id = f"fill_mtm_{uid}"
+    buy_price = Decimal("1500.0000")
+    live_price = Decimal("1620.0000")
+
+    order = OrderIntent(
+        order_id=order_id,
+        investor_id=1,
+        symbol=symbol,
+        side=OrderSide.BUY,
+        quantity=10,
+        price=buy_price,
+        reserved_amount=Decimal("20000.0000"),
+        decision_ref=f"dec_mtm_{uid}",
+    )
+    fill = PaperBroker().submit_order(order)
+    with pg.get_connection_context() as conn:
+        pg.submit_order_intent(conn, order)
+        res = pg.process_fill(
+            conn,
+            {
+                "fill_id": fill_id,
+                "order_id": order_id,
+                "quantity": fill.quantity,
+                "price": str(fill.price),
+                "fee": str(fill.fee),
+                "fee_breakdown": fill.fee_breakdown,
+            },
+        )
+        assert res == "APPLIED"
+    pg.update_stock_price(symbol, buy_price)
+
+    class _FakeResp:
+        def __init__(self, payload: dict):
+            self._buf = io.BytesIO(json.dumps(payload).encode())
+
+        def read(self):
+            return self._buf.read()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=3.5):
+        return _FakeResp({
+            "chart": {
+                "result": [{
+                    "meta": {
+                        "regularMarketPrice": float(live_price),
+                        "previousClose": 1600.0,
+                        "regularMarketVolume": 123456,
+                        "currency": "INR",
+                        "exchangeName": "NSI",
+                    }
+                }]
+            }
+        })
+
+    monkeypatch.setattr(server, "get_pg", lambda: pg)
+    monkeypatch.setattr(server.urllib.request, "urlopen", _fake_urlopen)
+
+    summary = server.get_virtual_wallet_summary(refresh_quotes=True)
+    holding = next(h for h in summary["holdings"] if h["symbol"] == symbol)
+
+    assert Decimal(holding["current_price"]) == live_price.quantize(Decimal("0.01"))
+    expected_unrealized = Decimal(holding["units"]) * (live_price - Decimal(holding["avg_buy_price"]))
+    assert Decimal(holding["unrealized_pnl"]) == expected_unrealized.quantize(Decimal("0.01"))
+    assert Decimal(summary["portfolio"]["unrealized_pnl"]) != Decimal("0.00")
+
+    # Offline fallback must NOT overwrite the real market price with mock numbers
+    def _failing_urlopen(req, timeout=3.5):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(server.urllib.request, "urlopen", _failing_urlopen)
+    server.get_live_market_data(f"{symbol}.NS")
+    rows = pg._query("SELECT current_price FROM stocks WHERE symbol = %s", (symbol,))
+    assert Decimal(str(rows[0]["current_price"])).quantize(Decimal("0.0001")) == live_price
